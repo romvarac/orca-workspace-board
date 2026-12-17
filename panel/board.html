@@ -39,12 +39,42 @@
     </fieldset>
     <label for="fColumns">Columns, one per line (add <code>| 3</code> for a limit)</label>
     <textarea id="fColumns" rows="6"></textarea>
+    <label class="check"><input id="fStart" type="checkbox" checked> Move a card from the first column to In progress when its agent starts</label>
     <label class="check"><input id="fAuto" type="checkbox" checked> Move a card from In progress to In review when its agent finishes</label>
     <div class="actions">
       <button id="fDelete" type="button" class="danger">Delete board</button>
       <span class="spacer"></span>
       <button id="fCancel" type="button">Cancel</button>
       <button class="primary" type="submit">Save</button>
+    </div>
+  </form>
+</div>
+<div id="startDialog" class="overlay" hidden>
+  <form id="startForm" class="dialog" role="dialog" aria-labelledby="startTitle">
+    <h2 id="startTitle">Start task</h2>
+    <p class="muted" id="startTask"></p>
+    <label for="sProject">Project</label>
+    <select id="sProject" required></select>
+    <label for="sAgent">Agent</label>
+    <select id="sAgent">
+      <option value="claude">Claude Code</option>
+      <option value="codex">Codex</option>
+      <option value="cursor">Cursor CLI</option>
+      <option value="opencode">OpenCode</option>
+      <option value="copilot">GitHub Copilot CLI</option>
+      <option value="amp">Amp</option>
+      <option value="goose">Goose</option>
+    </select>
+    <label for="sName">Workspace name</label>
+    <input id="sName" maxlength="200" required>
+    <label for="sPrompt">Prompt for the agent</label>
+    <textarea id="sPrompt" rows="6"></textarea>
+    <label class="check"><input id="sOpen" type="checkbox"> Open the workspace now</label>
+    <p class="muted">Orca creates a new branch and worktree, runs the project's setup, then starts the agent with this prompt.</p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="sCancel" type="button">Cancel</button>
+      <button id="sGo" class="primary" type="submit">Start</button>
     </div>
   </form>
 </div>

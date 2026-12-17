@@ -4,6 +4,7 @@ import {
   STORE_KEY,
   MAX_BOARDS,
   MAX_TASKS,
+  applyAgentStarts,
   applyAutoReview,
   cleanTaskTitle,
   makeBoard,
@@ -13,6 +14,7 @@ import {
 } from './board-state.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
+const START_AGENTS = new Set(['claude', 'codex', 'cursor', 'opencode', 'copilot', 'amp', 'goose'])
 
 /** @type {import('orca/worker').Activate} */
 export default async function activate(orca) {
@@ -42,9 +44,15 @@ export default async function activate(orca) {
     }
   }
 
+  // Agent runs that started since the last snapshot: workspace id -> when the run started.
+  const pendingStarts = new Map()
+
   async function snapshot() {
     const { workspaces, truncated } = await listWorkspaces()
+    const starts = new Map(pendingStarts)
+    pendingStarts.clear()
     const state = await withState((s) => {
+      applyAgentStarts(s, workspaces, starts)
       applyAutoReview(s, workspaces)
       if (!truncated) pruneGone(s, workspaces)
       return s
@@ -128,6 +136,39 @@ export default async function activate(orca) {
     })
   )
 
+  orca.panels.handle('projects.list', async () => {
+    const { projects } = await orca.host.call('project.list', {})
+    return { projects: projects.filter((p) => p.kind === 'git' && !p.hidden).map((p) => ({ id: p.id, name: p.name, hostId: p.hostId })) }
+  })
+
+  // Turns a task card into a workspace with an agent working on it. Orca creates the branch and
+  // worktree, then starts the agent with the prompt once the project's setup has run.
+  orca.panels.handle('task.start', async ({ taskId, boardId, projectId, agent, name, prompt, open }) => {
+    if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
+    if (typeof projectId !== 'string' || !projectId) throw Object.assign(new Error('Pick a project'), { code: 'invalid_params' })
+    const cleanName = cleanTaskTitle(name)
+    const cleanPrompt = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
+    const created = await orca.host.call('workspace.create', {
+      projectId,
+      agent,
+      ...(cleanName ? { name: cleanName } : {}),
+      ...(cleanPrompt ? { prompt: cleanPrompt } : {}),
+      open: open === true
+    })
+    const { workspaces } = await listWorkspaces()
+    // workspace.create answers the id other methods take; match the list row by it, else by name.
+    const row = workspaces.find((w) => w.id === created.workspaceId || w.id.endsWith(created.workspaceId)) ??
+      workspaces.find((w) => w.name === cleanName)
+    const workspaceId = row?.id ?? created.workspaceId
+    await withState((state) => {
+      const board = findBoard(state, boardId)
+      state.tasks = state.tasks.filter((t) => t.id !== taskId)
+      if (!board.pinned.includes(workspaceId)) board.pinned.push(workspaceId)
+      if (hasColumn(board, 'in-progress')) board.place[workspaceId] = 'in-progress'
+    })
+    return { workspaceId }
+  })
+
   orca.panels.handle('workspace.open', async ({ workspaceId }) => {
     await orca.host.call('workspace.open', { workspaceId })
     return { ok: true }
@@ -144,7 +185,13 @@ export default async function activate(orca) {
         .catch((error) => orca.log(`refresh failed: ${error?.code ?? ''} ${error?.message ?? error}`))
     }, REFRESH_DEBOUNCE_MS)
   }
-  for (const event of ['agent.status.changed', 'workspace.created', 'workspace.removed']) {
+  orca.events.on('agent.status.changed', (event) => {
+    const id = event.workspaceListId ?? event.workspaceId
+    const state = event.mainAgent?.state ?? event.state
+    if (id && state === 'working') pendingStarts.set(id, event.mainAgent?.stateStartedAt ?? event.receivedAt)
+    refresh()
+  })
+  for (const event of ['workspace.created', 'workspace.removed']) {
     orca.events.on(event, refresh)
   }
 }

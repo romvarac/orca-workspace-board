@@ -1,4 +1,4 @@
-import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/board-state.mjs'
+import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, workspaceNameFor } from '../worker/board-state.mjs'
 
 {
   const POLL_MS = 30000
@@ -24,7 +24,9 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/boar
   let editing = null
   const openLanes = new Map()
 
-  const request = (name, input) => orca.plugin.request(name, input ?? {}, { timeoutMs: 15000 })
+  const request = (name, input, timeoutMs = 15000) => orca.plugin.request(name, input ?? {}, { timeoutMs })
+  // Creating a worktree and running a project's setup can take a while.
+  const START_TIMEOUT_MS = 120000
 
   function showError(error) {
     const m = $('msg')
@@ -189,10 +191,13 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/boar
     const row = el('div', 'row')
     row.append(el('span', 'chip none', 'No workspace yet'), el('span', 'when', ago(t.createdAt)))
     const acts = moveButtons(b, colIndex, t.id, 'task')
-    const del = el('button', 'open', 'Delete')
+    const del = el('button', null, 'Delete')
     del.type = 'button'
     del.onclick = (e) => { e.stopPropagation(); act('task.delete', { taskId: t.id }) }
-    acts.append(del)
+    const start = el('button', 'open primary', 'Start')
+    start.type = 'button'
+    start.onclick = (e) => { e.stopPropagation(); openStart(b, t) }
+    acts.append(del, start)
     card.append(top, row, acts)
     return card
   }
@@ -305,6 +310,7 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/boar
     }
     $('fColumns').value = columnsToText(b?.columns ?? FACTORY)
     $('fAuto').checked = b?.autoReview ?? true
+    $('fStart').checked = b?.autoStart ?? true
     $('fDelete').hidden = !b || data.boards.length <= 1
     $('dialog').hidden = false
     $('fName').focus()
@@ -322,7 +328,8 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/boar
         projects: [...$('fProjects').querySelectorAll('input:checked')].map((c) => c.value)
       },
       columns: textToColumns($('fColumns').value, editing?.columns ?? FACTORY),
-      autoReview: $('fAuto').checked
+      autoReview: $('fAuto').checked,
+      autoStart: $('fStart').checked
     }
     try {
       const res = await request('board.save', { board: input, boardId: editing?.id })
@@ -343,6 +350,64 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/boar
   }
   $('dialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog() })
   $('editBoard').onclick = () => { const b = board(); if (b) openDialog(b) }
+
+  // Start a task: a new workspace with an agent working on the task.
+  let starting = null
+  async function openStart(b, t) {
+    starting = { boardId: b.id, taskId: t.id }
+    $('startTask').textContent = t.title
+    $('sName').value = workspaceNameFor(t.title)
+    $('sPrompt').value = t.title
+    const agent = store.get('startAgent')
+    if (agent) $('sAgent').value = agent
+    const sel = $('sProject')
+    sel.textContent = ''
+    sel.append(new Option('Loading projects…', ''))
+    $('startDialog').hidden = false
+    $('sProject').focus()
+    try {
+      const { projects } = await request('projects.list')
+      sel.textContent = ''
+      if (!projects.length) sel.append(new Option('No Git projects in Orca yet', ''))
+      for (const p of projects) sel.append(new Option(p.hostId && p.hostId !== 'local' ? `${p.name} (${p.hostId})` : p.name, p.id))
+      const last = store.get('startProject')
+      if (projects.some((p) => p.id === last)) sel.value = last
+    } catch (error) {
+      sel.textContent = ''
+      sel.append(new Option('Could not load projects', ''))
+      showError(error)
+    }
+  }
+  const closeStart = () => { $('startDialog').hidden = true; starting = null }
+  $('sCancel').onclick = closeStart
+  $('startDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeStart() })
+  $('startForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    if (!starting || !$('sProject').value) return
+    const go = $('sGo')
+    go.disabled = true
+    go.textContent = 'Starting…'
+    store.set('startAgent', $('sAgent').value)
+    store.set('startProject', $('sProject').value)
+    try {
+      await request('task.start', {
+        ...starting,
+        projectId: $('sProject').value,
+        agent: $('sAgent').value,
+        name: $('sName').value,
+        prompt: $('sPrompt').value,
+        open: $('sOpen').checked
+      }, START_TIMEOUT_MS)
+      closeStart()
+      showError(null)
+      await load()
+    } catch (error) {
+      showError(error)
+    } finally {
+      go.disabled = false
+      go.textContent = 'Start'
+    }
+  })
 
   // Add a task card: a small inline prompt in the first column.
   $('addTask').onclick = () => {
@@ -369,7 +434,7 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/boar
   narrow = narrowQuery.matches
   narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
 
-  const reload = () => { if ($('dialog').hidden && !dragged) load() }
+  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && !dragged) load() }
   orca.plugin.on('board.changed', reload)
 
   // In a tab the page is a custom editor for an .orcaboard file. The file only opens the board

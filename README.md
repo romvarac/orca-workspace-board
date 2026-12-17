@@ -6,9 +6,11 @@ Jira-style boards of your Orca workspaces.
 - Columns from Todo to Done (editable per board, with optional limits such as `In progress | 3`).
 - Several boards as tabs. Each board picks its workspaces by branch prefix, by project, by hand, or all.
 - Drag cards between columns, or use the ‹ › buttons. Double-click or Open shows the workspace.
-- Task cards for work that has no workspace yet.
+- Task cards for work that has no workspace yet. **Start** on a task card creates a workspace
+  in a project you pick and starts an agent (Claude Code, Codex, …) with the task as its prompt.
 - Full-width tab: **+ → New Workspace Board** in Orca's tab bar (or the command palette) opens the board in the main area.
-- When an agent finishes in a card that sits in In progress, the card moves to In review (per board).
+- When an agent starts in a card that sits in the first column, the card moves to In progress;
+  when it finishes in In progress, the card moves to In review. Both can be turned off per board.
 
 ## Install
 
@@ -18,10 +20,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.2.0
+   https://github.com/romvarac/orca-workspace-board#v0.3.0
    ```
 
-3. Select **Continue**, check that the version is `0.2.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.3.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -29,7 +31,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.2.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.3.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -82,7 +84,8 @@ Then open the **Board** panel from Orca's sidebar.
 
 It runs a background worker (`trusted-worker`), because only a worker may list workspaces.
 That worker runs with your user account's access. It reads workspace names, branches, paths
-and agent status, opens workspaces, and stores its boards in the plugin's own storage.
+and agent status, opens workspaces, creates workspaces and starts agents when you press
+**Start** on a task, and stores its boards in the plugin's own storage.
 It makes no network requests.
 
 ## Tests

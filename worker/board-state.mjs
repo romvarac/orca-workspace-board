@@ -71,8 +71,10 @@ export function makeBoard(input, existing) {
     source: cleanSource(input?.source),
     columns: cleanColumns(input?.columns),
     autoReview: input?.autoReview !== false,
+    autoStart: input?.autoStart !== false,
     place: existing?.place ?? {},
     autoAt: existing?.autoAt ?? {},
+    startAt: existing?.startAt ?? {},
     pinned: existing?.pinned ?? []
   }
 }
@@ -84,6 +86,7 @@ export function normalizeState(raw) {
     ...makeBoard(b, b),
     place: b.place && typeof b.place === 'object' ? b.place : {},
     autoAt: b.autoAt && typeof b.autoAt === 'object' ? b.autoAt : {},
+    startAt: b.startAt && typeof b.startAt === 'object' ? b.startAt : {},
     pinned: Array.isArray(b.pinned) ? b.pinned.filter((x) => typeof x === 'string') : []
   }))
   const ids = new Set(boards.map((b) => b.id))
@@ -107,10 +110,12 @@ export function cleanTaskTitle(title) {
 }
 
 export function belongsTo(board, ws) {
+  // Workspaces started from this board, or added by hand, always show on it.
+  if (board.pinned.includes(ws.id)) return true
   const { source } = board
   if (source.kind === 'prefix') return !!source.prefix && (ws.branch ?? '').startsWith(source.prefix)
   if (source.kind === 'projects') return source.projects.includes(ws.project ?? '')
-  if (source.kind === 'manual') return board.pinned.includes(ws.id)
+  if (source.kind === 'manual') return false
   return true
 }
 
@@ -147,12 +152,47 @@ export function applyAutoReview(state, workspaces) {
   return changed
 }
 
+/**
+ * Moves a card from the first column to In progress when its agent starts working.
+ * `starts` maps workspace id to when that agent run started; `startAt` remembers handled runs,
+ * so a card dragged back to Todo stays there until the agent's next run.
+ */
+export function applyAgentStarts(state, workspaces, starts) {
+  let changed = false
+  for (const [id, startedAt] of starts) {
+    const ws = workspaces.find((w) => w.id === id)
+    if (!ws) continue
+    for (const board of state.boards) {
+      if (!board.autoStart || !hasColumn(board, 'in-progress') || !belongsTo(board, ws)) continue
+      if (board.startAt[id] === startedAt) continue
+      board.startAt[id] = startedAt
+      if (columnFor(board, ws) === board.columns[0].id) board.place[id] = 'in-progress'
+      changed = true
+    }
+  }
+  return changed
+}
+
+/** A workspace name from a task title: lower case, dashes, short. */
+export function workspaceNameFor(title) {
+  const slug = String(title ?? '')
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50)
+    .replace(/-+$/, '')
+  return slug || 'task'
+}
+
 /** Drops placements of workspaces that no longer exist, so storage does not grow forever. */
 export function pruneGone(state, workspaces) {
   const live = new Set(workspaces.map((w) => w.id))
   let changed = false
   for (const board of state.boards) {
-    for (const map of [board.place, board.autoAt]) {
+    for (const map of [board.place, board.autoAt, board.startAt]) {
       for (const id of Object.keys(map)) {
         if (!live.has(id)) {
           delete map[id]
