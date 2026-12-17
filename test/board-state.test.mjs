@@ -381,9 +381,9 @@ test('moving a card records when and why', () => {
 })
 
 test('history names the board when there are several, and keeps the newest entries', () => {
-  const state = normalizeState({ boards: [{ id: 'b', name: 'FTB' }, { id: 'c', name: 'Other' }] })
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }, { id: 'c', name: 'Other' }] })
   moveCard(state, state.boards[0], 'a', 'done', '', 5)
-  assert.equal(state.activity.a[0].text, 'Moved to Done on FTB')
+  assert.equal(state.activity.a[0].text, 'Moved to Done on Team')
   for (let i = 0; i < 50; i++) addEntry(state, 'a', `e${i}`, i)
   assert.equal(state.activity.a.length, 40)
   assert.equal(state.activity.a.at(-1).text, 'e49')
