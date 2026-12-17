@@ -11,6 +11,8 @@ Jira-style boards of your Orca workspaces.
 - Full-width tab: **+ → New Workspace Board** in Orca's tab bar (or the command palette) opens the board in the main area.
 - When an agent starts in a card that sits in the first column, the card moves to In progress;
   when it finishes in In progress, the card moves to In review. Both can be turned off per board.
+- GitHub pull request status on each card (review state and CI), read with your `gh` sign-in.
+  When the pull request is merged, the card moves to Done.
 - When a workspace is removed, its card leaves a **Removed** record in Done for 30 days
   (or until you delete it), so the board keeps a history of finished work.
 
@@ -22,10 +24,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.4.0
+   https://github.com/romvarac/orca-workspace-board#v0.5.0
    ```
 
-3. Select **Continue**, check that the version is `0.4.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.5.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -33,7 +35,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.4.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.5.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -67,6 +69,7 @@ Your boards and card positions are kept across updates.
 |---|---|
 | No **Board** entry in the sidebar | Open a workspace first; panels only show beside one. Check the plugin's switch is on under **Settings → Plugins → Installed**. |
 | "No readable orca-plugin.json was found" when adding from a folder | Use the full path, such as `/Users/you/code/orca-workspace-board`. The box does not understand `~` and needs the folder, not the file. |
+| No pull request line on cards | Install GitHub's `gh` and run `gh auth login`. Only workspaces on this machine, in GitHub repos, show PRs. The board's summary line says when PR status is off. |
 | A card's status never changes | Start agents from Orca's agent picker, not by typing the command in a terminal, so Orca can track them. |
 | Something else | Run `orca plugin logs <plugin-key>` (`orca plugin list` shows the key) and share the output. |
 
@@ -88,7 +91,9 @@ It runs a background worker (`trusted-worker`), because only a worker may list w
 That worker runs with your user account's access. It reads workspace names, branches, paths
 and agent status, opens workspaces, creates workspaces and starts agents when you press
 **Start** on a task, and stores its boards in the plugin's own storage.
-It makes no network requests.
+Its only network use is pull request status: every few minutes, and when an agent finishes,
+it runs `gh pr view` in each workspace on this machine, using your own `gh` sign-in. It sends
+nothing else anywhere. Without `gh` (or signed out) the board works and shows no PR status.
 
 ## Tests
 

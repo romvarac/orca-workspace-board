@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DONE_KEEP_MS, applyAgentStarts, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
+import { DONE_KEEP_MS, applyAgentStarts, applyMerged, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
+import { canCheck, summarizeChecks, toPr } from '../worker/pr-status.mjs'
 
 const ws = (id, state, lastActivityAt = 1000, extra = {}) => ({
   id, name: id, branch: `feat/${id}`, project: 'my-service', status: { state, unread: false, terminalCount: 1, lastActivityAt }, ...extra
@@ -131,4 +132,45 @@ test('Done records expire after their keep time', () => {
 test('Done records go to Done, else the last column', () => {
   assert.equal(doneColumn(makeBoard({ name: 'B' })), 'done')
   assert.equal(doneColumn(makeBoard({ name: 'B', columns: [{ id: 'a', name: 'A' }, { id: 'z', name: 'Shipped' }] })), 'z')
+})
+
+test('moves a card to Done when its pull request merges, once per PR', () => {
+  const state = normalizeState({ boards: [{ id: 'all', name: 'All', source: { kind: 'all' } }, { id: 'off', name: 'Off', source: { kind: 'all' }, autoMerged: false }] })
+  const list = [ws('a', 'done')]
+  applyMerged(state, list, new Map([['a', { number: 7, state: 'MERGED' }]]))
+  assert.equal(state.boards[0].place.a, 'done')
+  assert.equal(state.boards[1].place.a, undefined)
+
+  state.boards[0].place.a = 'testing'
+  applyMerged(state, list, new Map([['a', { number: 7, state: 'MERGED' }]]))
+  assert.equal(state.boards[0].place.a, 'testing')
+
+  applyMerged(state, list, new Map([['a', { number: 8, state: 'OPEN' }]]))
+  assert.equal(state.boards[0].place.a, 'testing')
+})
+
+test('reads a PR from gh output', () => {
+  const pr = toPr({ number: 12, state: 'OPEN', isDraft: false, reviewDecision: 'CHANGES_REQUESTED', url: 'https://github.com/o/r/pull/12', statusCheckRollup: [] })
+  assert.deepEqual(pr, { number: 12, state: 'OPEN', label: 'Changes requested', url: 'https://github.com/o/r/pull/12', checks: 'none' })
+  assert.equal(toPr({ number: 3, state: 'MERGED', isDraft: true }).label, 'Merged')
+  assert.equal(toPr({ number: 4, state: 'OPEN', isDraft: true }).label, 'Draft')
+  assert.equal(toPr({ number: 5, state: 'OPEN', url: 'javascript:alert(1)' }).url, null)
+  assert.equal(toPr({}), null)
+})
+
+test('sums up CI checks', () => {
+  assert.equal(summarizeChecks([]), 'none')
+  assert.equal(summarizeChecks([{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { state: 'SUCCESS' }]), 'passing')
+  assert.equal(summarizeChecks([{ status: 'IN_PROGRESS', conclusion: '' }, { status: 'COMPLETED', conclusion: 'SUCCESS' }]), 'running')
+  assert.equal(summarizeChecks([{ status: 'IN_PROGRESS' }, { status: 'COMPLETED', conclusion: 'FAILURE' }]), 'failing')
+  assert.equal(summarizeChecks([{ state: 'PENDING' }]), 'running')
+  assert.equal(summarizeChecks([{ state: 'ERROR' }]), 'failing')
+})
+
+test('checks only local worktrees with a branch', () => {
+  assert.equal(canCheck({ kind: 'worktree', branch: 'main', hostId: 'local', path: '/r' }), true)
+  assert.equal(canCheck({ kind: 'worktree', branch: 'main', hostId: null, path: '/r' }), true)
+  assert.equal(canCheck({ kind: 'worktree', branch: 'main', hostId: 'ssh:box', path: '/r' }), false)
+  assert.equal(canCheck({ kind: 'folder', branch: null, hostId: 'local', path: '/r' }), false)
+  assert.equal(canCheck({ kind: 'worktree', branch: 'main', hostId: 'local', path: '//wsl.localhost/Ubuntu/r' }), false)
 })

@@ -80,9 +80,11 @@ export function makeBoard(input, existing) {
     autoReview: input?.autoReview !== false,
     autoStart: input?.autoStart !== false,
     autoDone: input?.autoDone !== false,
+    autoMerged: input?.autoMerged !== false,
     place: existing?.place ?? {},
     autoAt: existing?.autoAt ?? {},
     startAt: existing?.startAt ?? {},
+    mergedSeen: existing?.mergedSeen ?? {},
     pinned: existing?.pinned ?? []
   }
 }
@@ -95,6 +97,7 @@ export function normalizeState(raw) {
     place: b.place && typeof b.place === 'object' ? b.place : {},
     autoAt: b.autoAt && typeof b.autoAt === 'object' ? b.autoAt : {},
     startAt: b.startAt && typeof b.startAt === 'object' ? b.startAt : {},
+    mergedSeen: b.mergedSeen && typeof b.mergedSeen === 'object' ? b.mergedSeen : {},
     pinned: Array.isArray(b.pinned) ? b.pinned.filter((x) => typeof x === 'string') : []
   }))
   const ids = new Set(boards.map((b) => b.id))
@@ -201,6 +204,26 @@ export function applyAgentStarts(state, workspaces, starts) {
   return changed
 }
 
+/**
+ * Moves a card to Done when its pull request is merged. `prs` maps workspace id to its PR, as
+ * `toPr` gives it. `mergedSeen` remembers which PR was handled, so a card moved back stays.
+ */
+export function applyMerged(state, workspaces, prs) {
+  let changed = false
+  for (const ws of workspaces) {
+    const pr = prs.get(ws.id)
+    if (pr?.state !== 'MERGED') continue
+    for (const board of state.boards) {
+      if (!board.autoMerged || !belongsTo(board, ws)) continue
+      if (board.mergedSeen[ws.id] === pr.number) continue
+      board.mergedSeen[ws.id] = pr.number
+      board.place[ws.id] = doneColumn(board)
+      changed = true
+    }
+  }
+  return changed
+}
+
 /** Remembers what each listed workspace is called, so its Done record can name it after removal. */
 export function rememberWorkspaces(state, workspaces, now = Date.now()) {
   for (const w of workspaces) {
@@ -267,7 +290,7 @@ export function pruneGone(state, workspaces) {
   const live = new Set(workspaces.map((w) => w.id))
   let changed = false
   for (const board of state.boards) {
-    for (const map of [board.place, board.autoAt, board.startAt]) {
+    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen]) {
       for (const id of Object.keys(map)) {
         if (!live.has(id)) {
           delete map[id]

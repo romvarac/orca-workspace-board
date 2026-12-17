@@ -6,6 +6,7 @@ import {
   MAX_TASKS,
   applyAgentStarts,
   applyAutoReview,
+  applyMerged,
   archiveRemoved,
   cleanTaskTitle,
   makeBoard,
@@ -15,8 +16,12 @@ import {
   pruneGone,
   rememberWorkspaces
 } from './board-state.mjs'
+import { canCheck, readPr } from './pr-status.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
+const PR_POLL_MS = 3 * 60 * 1000
+const PR_CONCURRENCY = 3
+const PR_MAX_PER_ROUND = 60
 const START_AGENTS = new Set(['claude', 'codex', 'cursor', 'opencode', 'copilot', 'amp', 'goose'])
 
 /** @type {import('orca/worker').Activate} */
@@ -68,9 +73,65 @@ export default async function activate(orca) {
       if (!truncated) pruneGone(s, workspaces)
       return s
     }, false)
+    lastList = workspaces
+    void pollPrs()
     const { lastSeen, ...forPanel } = state
-    return { ...forPanel, workspaces, truncated }
+    const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+    return { ...forPanel, workspaces: withPr, truncated, github }
   }
+
+  // Pull request status, read with gh in the background so the board never waits on GitHub.
+  const prCache = new Map() // workspace id -> { pr, at }
+  const forcedPr = new Set()
+  let github = { status: 'unknown' }
+  let lastList = []
+  let polling = false
+
+  async function pollPrs() {
+    if (polling || github.status === 'gh_missing') return
+    polling = true
+    try {
+      const now = Date.now()
+      const due = lastList
+        .filter(canCheck)
+        .filter((w) => forcedPr.has(w.id) || now - (prCache.get(w.id)?.at ?? 0) > PR_POLL_MS)
+        .slice(0, PR_MAX_PER_ROUND)
+      if (!due.length) return
+      let changed = false
+      const queue = [...due]
+      const workers = Array.from({ length: PR_CONCURRENCY }, async () => {
+        while (queue.length) {
+          const ws = queue.shift()
+          forcedPr.delete(ws.id)
+          try {
+            const pr = await readPr(ws)
+            const before = JSON.stringify(prCache.get(ws.id)?.pr ?? null)
+            prCache.set(ws.id, { pr, at: Date.now() })
+            if (JSON.stringify(pr) !== before) changed = true
+            github = { status: 'ok' }
+          } catch (error) {
+            prCache.set(ws.id, { pr: prCache.get(ws.id)?.pr ?? null, at: Date.now() })
+            if (error.code === 'gh_missing' || error.code === 'gh_auth') {
+              github = { status: error.code }
+              queue.length = 0
+            } else {
+              orca.log(`gh pr view failed in ${ws.name}: ${error.message}`)
+            }
+          }
+        }
+      })
+      await Promise.all(workers)
+      const live = new Set(lastList.map((w) => w.id))
+      for (const id of prCache.keys()) if (!live.has(id)) prCache.delete(id)
+      if (changed) {
+        const prs = new Map([...prCache].map(([id, entry]) => [id, entry.pr]))
+        await withState((s) => applyMerged(s, lastList, prs))
+      }
+    } finally {
+      polling = false
+    }
+  }
+  setInterval(() => { void pollPrs().catch((e) => orca.log(`PR poll failed: ${e.message}`)) }, PR_POLL_MS)
 
   const findBoard = (state, boardId) => {
     const board = state.boards.find((b) => b.id === boardId)
@@ -208,6 +269,8 @@ export default async function activate(orca) {
     const id = event.workspaceListId ?? event.workspaceId
     const state = event.mainAgent?.state ?? event.state
     if (id && state === 'working') pendingStarts.set(id, event.mainAgent?.stateStartedAt ?? event.receivedAt)
+    // A finished agent may have just opened or updated a pull request: check it now.
+    if (id && state === 'done') forcedPr.add(id)
     refresh()
   })
   orca.events.on('workspace.removed', (event) => {

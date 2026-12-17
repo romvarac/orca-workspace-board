@@ -110,7 +110,9 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
     const mine = data.workspaces.filter((w) => belongsTo(b, w))
     const working = mine.filter((w) => w.status?.state === 'working').length
     const needs = mine.filter((w) => w.status?.state === 'permission').length
-    $('summary').textContent = `${mine.length} ${mine.length === 1 ? 'workspace' : 'workspaces'} · ${working} working · ${needs} ${needs === 1 ? 'needs' : 'need'} you` + (data.truncated ? ' · list cut short' : '')
+    const prNote = data.github?.status === 'gh_missing' ? ' · PR status off: install gh'
+      : data.github?.status === 'gh_auth' ? ' · PR status off: run gh auth login' : ''
+    $('summary').textContent = `${mine.length} ${mine.length === 1 ? 'workspace' : 'workspaces'} · ${working} working · ${needs} ${needs === 1 ? 'needs' : 'need'} you` + (data.truncated ? ' · list cut short' : '') + prNote
     const sel = $('project')
     const cur = sel.value
     const projects = [...new Set(mine.map((w) => w.project).filter(Boolean))].sort()
@@ -132,6 +134,20 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
     }
     wrap.append(mk('‹', 'Move to previous column', -1), mk('›', 'Move to next column', 1))
     return wrap
+  }
+
+  // The card's pull request line: number, review state, CI. The number opens it on GitHub.
+  const CHECKS_LABEL = { passing: 'CI passing', failing: 'CI failing', running: 'CI running' }
+  function prRow(pr) {
+    const row = el('div', 'row pr')
+    const link = el('button', 'prlink', `PR #${pr.number}`)
+    link.type = 'button'
+    link.title = 'Open on GitHub'
+    link.disabled = !pr.url || !orca.shell
+    link.onclick = (e) => { e.stopPropagation(); orca.shell.openExternal(pr.url).catch(showError) }
+    row.append(link, el('span', `prstate ${pr.label.toLowerCase().replace(/\s+/g, '-')}`, pr.label))
+    if (CHECKS_LABEL[pr.checks]) row.append(el('span', `ci ${pr.checks}`, CHECKS_LABEL[pr.checks]))
+    return row
   }
 
   function wsCard(b, ws, colIndex) {
@@ -177,7 +193,8 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
     open.type = 'button'
     open.onclick = (e) => { e.stopPropagation(); act('workspace.open', { workspaceId: ws.id }) }
     acts.append(open)
-    card.append(top, meta, row, acts)
+    const prLine = ws.pr ? prRow(ws.pr) : null
+    card.append(...[top, meta, row, prLine, acts].filter(Boolean))
     card.ondblclick = () => act('workspace.open', { workspaceId: ws.id })
     card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) act('workspace.open', { workspaceId: ws.id }) }
     return card
@@ -336,6 +353,7 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
     $('fAuto').checked = b?.autoReview ?? true
     $('fStart').checked = b?.autoStart ?? true
     $('fDone').checked = b?.autoDone ?? true
+    $('fMerged').checked = b?.autoMerged ?? true
     $('fDelete').hidden = !b || data.boards.length <= 1
     $('dialog').hidden = false
     $('fName').focus()
@@ -355,7 +373,8 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
       columns: textToColumns($('fColumns').value, editing?.columns ?? FACTORY),
       autoReview: $('fAuto').checked,
       autoStart: $('fStart').checked,
-      autoDone: $('fDone').checked
+      autoDone: $('fDone').checked,
+      autoMerged: $('fMerged').checked
     }
     try {
       const res = await request('board.save', { board: input, boardId: editing?.id })

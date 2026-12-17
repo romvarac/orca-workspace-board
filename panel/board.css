@@ -96,3 +96,14 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 /* A removed workspace's record: quieter than live cards, and not draggable. */
 .card.removed { cursor: default; opacity: .75; }
 .card.removed .name { text-decoration: line-through; text-decoration-color: var(--muted); }
+
+/* Pull request line on a workspace card. */
+.row.pr { font-size: 12px; gap: 6px; }
+.prlink { min-height: 22px; padding: 0 6px; font-size: 12px; font-weight: 600; }
+.prstate { color: var(--muted); }
+.prstate.approved, .prstate.merged { color: #4ade9b; }
+.prstate.changes-requested { color: #ff8a8a; }
+.ci { font-size: 11px; border-radius: 4px; padding: 0 6px; }
+.ci.passing { color: #4ade9b; border: 1px solid #4ade9b66; }
+.ci.failing { color: #ff8a8a; border: 1px solid #ff8a8a66; }
+.ci.running { color: #f5b83d; border: 1px solid #f5b83d66; }
