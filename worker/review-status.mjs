@@ -66,6 +66,15 @@ export async function readReview(ws) {
   return readMr(ws)
 }
 
+/** `github`, `gitlab` (only for a host glab is signed in to), or null. */
+export async function providerOf(ws) {
+  const { provider, host } = await remoteFor(ws)
+  if (provider === 'github') return 'github'
+  if (provider !== 'other' || !host) return null
+  const glab = await findTool('glab')
+  return glab && (await glabSignedIn(glab, host)) ? 'gitlab' : null
+}
+
 /** Which tool a workspace needs, once known; used to skip it when that tool is unavailable. */
 export function knownTool(ws) {
   const provider = remotes.get(ws.id)?.provider

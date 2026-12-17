@@ -1,4 +1,6 @@
 import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspaceNameFor } from '../worker/board-state.mjs'
+import { DEFAULT_PROMPT_TEMPLATE, fillPrompt, readiness } from '../worker/task-details.mjs'
+import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
 
 {
   const POLL_MS = 30000
@@ -193,6 +195,13 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
       rm.onclick = (e) => { e.stopPropagation(); act('board.pin', { boardId: b.id, workspaceId: ws.id, pinned: false }) }
       acts.append(rm)
     }
+    if (needsFix(ws.pr) && canFix(ws)) {
+      const fix = el('button', null, 'Fix it')
+      fix.type = 'button'
+      fix.title = 'Start the agent again with the review comments and failing checks'
+      fix.onclick = (e) => { e.stopPropagation(); openFix(ws) }
+      acts.append(fix)
+    }
     const open = el('button', 'open primary', 'Open')
     open.type = 'button'
     open.onclick = (e) => { e.stopPropagation(); act('workspace.open', { workspaceId: ws.id }) }
@@ -205,7 +214,7 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
   }
 
   function taskCard(b, t, colIndex) {
-    const card = el('article', 'card')
+    const card = el('article', 'card task')
     card.draggable = true
     card.tabIndex = 0
     card.dataset.id = t.id
@@ -213,16 +222,26 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
     const top = el('div', 'top')
     top.append(el('span', 'tag task', 'Task'), el('span', 'name', t.title))
     const row = el('div', 'row')
-    row.append(el('span', 'chip none', 'No workspace yet'), el('span', 'when', ago(t.createdAt)))
+    row.append(el('span', 'chip none', 'No workspace yet'))
+    if (b.requireReady && !readiness(t).ready) row.append(el('span', 'tag notready', 'Not ready'))
+    if (t.checklist?.length) {
+      row.append(el('span', 'progress', `${t.checklist.filter((c) => c.done).length}/${t.checklist.length} steps`))
+    }
+    row.append(el('span', 'when', ago(t.createdAt)))
     const acts = moveButtons(b, colIndex, t.id, 'task')
     const del = el('button', null, 'Delete')
     del.type = 'button'
     del.onclick = (e) => { e.stopPropagation(); act('task.delete', { taskId: t.id }) }
+    const details = el('button', null, 'Details')
+    details.type = 'button'
+    details.onclick = (e) => { e.stopPropagation(); editTask(t) }
     const start = el('button', 'open primary', 'Start')
     start.type = 'button'
     start.onclick = (e) => { e.stopPropagation(); openStart(b, t) }
-    acts.append(del, start)
+    acts.append(del, details, start)
     card.append(top, row, acts)
+    card.ondblclick = () => editTask(t)
+    card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) editTask(t) }
     return card
   }
 
@@ -358,6 +377,8 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
     $('fStart').checked = b?.autoStart ?? true
     $('fDone').checked = b?.autoDone ?? true
     $('fMerged').checked = b?.autoMerged ?? true
+    $('fReady').checked = b?.requireReady ?? true
+    $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
     $('fDelete').hidden = !b || data.boards.length <= 1
     $('dialog').hidden = false
     $('fName').focus()
@@ -378,7 +399,9 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
       autoReview: $('fAuto').checked,
       autoStart: $('fStart').checked,
       autoDone: $('fDone').checked,
-      autoMerged: $('fMerged').checked
+      autoMerged: $('fMerged').checked,
+      requireReady: $('fReady').checked,
+      promptTemplate: $('fTemplate').value
     }
     try {
       const res = await request('board.save', { board: input, boardId: editing?.id })
@@ -400,13 +423,68 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
   $('dialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog() })
   $('editBoard').onclick = () => { const b = board(); if (b) openDialog(b) }
 
+  const editTask = (t) => openTaskDrawer(t, (fields) => act('task.update', fields))
+
+  // Fix it: start the agent again in a workspace with what reviewers and CI said.
+  const FIX_LABELS = new Set(['Changes requested', 'Open threads', 'Conflicts'])
+  const needsFix = (pr) => pr?.state === 'OPEN' && (pr.checks === 'failing' || FIX_LABELS.has(pr.label))
+  const canFix = (ws) => !ws.hostId || ws.hostId === 'local'
+  let fixing = null
+  async function openFix(ws) {
+    fixing = ws.id
+    $('fixWhat').textContent = `${ws.name} · ${ws.pr.kind === 'MR' ? 'MR !' : 'PR #'}${ws.pr.number} · ${ws.pr.label}${ws.pr.checks === 'failing' ? ' · CI failing' : ''}`
+    const agents = $('xAgent')
+    if (!agents.options.length) for (const o of $('sAgent').options) agents.append(new Option(o.text, o.value))
+    agents.value = store.get('startAgent') || 'claude'
+    $('xPrompt').value = 'Reading the review comments and checks…'
+    $('xGo').disabled = true
+    $('fixDialog').hidden = false
+    try {
+      const { prompt } = await request('fix.prepare', { workspaceId: ws.id }, 60000)
+      if (fixing !== ws.id) return
+      $('xPrompt').value = prompt
+      $('xGo').disabled = false
+      $('xPrompt').focus()
+    } catch (error) {
+      $('xPrompt').value = ''
+      showError(error)
+    }
+  }
+  const closeFix = () => { $('fixDialog').hidden = true; fixing = null }
+  $('xCancel').onclick = closeFix
+  $('fixDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFix() })
+  $('fixForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    if (!fixing) return
+    const go = $('xGo')
+    go.disabled = true
+    go.textContent = 'Starting…'
+    try {
+      await request('fix.start', { workspaceId: fixing, agent: $('xAgent').value, prompt: $('xPrompt').value }, START_TIMEOUT_MS)
+      store.set('startAgent', $('xAgent').value)
+      closeFix()
+      showError(null)
+      await load()
+    } catch (error) {
+      showError(error)
+    } finally {
+      go.disabled = false
+      go.textContent = 'Start'
+    }
+  })
+
   // Start a task: a new workspace with an agent working on the task.
   let starting = null
   async function openStart(b, t) {
     starting = { boardId: b.id, taskId: t.id }
     $('startTask').textContent = t.title
     $('sName').value = workspaceNameFor(t.title)
-    $('sPrompt').value = t.title
+    $('sPrompt').value = fillPrompt(b.promptTemplate, t)
+    const { ready, missing } = readiness(t)
+    const blocked = b.requireReady && !ready
+    $('sNotReady').hidden = !blocked
+    $('sNotReady').textContent = blocked ? `Not ready: add ${missing.join(' and ')} in Details first.` : ''
+    $('sGo').disabled = blocked
     const agent = store.get('startAgent')
     if (agent) $('sAgent').value = agent
     const sel = $('sProject')
@@ -483,7 +561,7 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
   narrow = narrowQuery.matches
   narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
 
-  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && !dragged) load() }
+  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
   orca.plugin.on('board.changed', reload)
 
   // In a tab the page is a custom editor for an .orcaboard file. The file only opens the board

@@ -6,8 +6,10 @@ Jira-style boards of your Orca workspaces.
 - Columns from Todo to Done (editable per board, with optional limits such as `In progress | 3`).
 - Several boards as tabs. Each board picks its workspaces by branch prefix, by project, by hand, or all.
 - Drag cards between columns, or use the ‹ › buttons. Double-click or Open shows the workspace.
-- Task cards for work that has no workspace yet. **Start** on a task card creates a workspace
-  in a project you pick and starts an agent (Claude Code, Codex, …) with the task as its prompt.
+- Task cards for work that has no workspace yet. **Details** holds a description, acceptance
+  criteria and a checklist. **Start** creates a workspace in a project you pick and starts an
+  agent (Claude Code, Codex, …) with a prompt built from the board's prompt template. A board can
+  refuse to start tasks that have no description or acceptance criteria (**Not ready**).
 - Full-width tab: **+ → New Workspace Board** in Orca's tab bar (or the command palette) opens the board in the main area.
 - When an agent starts in a card that sits in the first column, the card moves to In progress;
   when it finishes in In progress, the card moves to In review. Both can be turned off per board.
@@ -16,6 +18,12 @@ Jira-style boards of your Orca workspaces.
   the card moves to Done.
 - When a workspace is removed, its card leaves a **Removed** record in Done for 30 days
   (or until you delete it), so the board keeps a history of finished work.
+- **Fix it** on a card whose request has changes requested, open threads, conflicts or failing
+  CI: it gathers the review comments and failing checks into a prompt, which you read and edit,
+  then starts the agent again in that workspace and moves the card back to In progress.
+- Desktop notifications when an agent needs you, CI starts failing, or a request is approved or
+  merged (each can be turned off in the plugin's settings), and a status bar count such as
+  `1 needs you · 2 CI failing`. Clicking it opens the workspace that needs you.
 
 ## Install
 
@@ -25,10 +33,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.6.1
+   https://github.com/romvarac/orca-workspace-board#v0.7.0
    ```
 
-3. Select **Continue**, check that the version is `0.6.1`, then **Install**.
+3. Select **Continue**, check that the version is `0.7.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -36,7 +44,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.6.1"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.7.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -49,6 +57,10 @@ From the command line instead (Orca must be running):
   Add `| 3` after a column name to limit it to 3 cards, such as `In progress | 3`.
 - For more room, open the board as a tab: **+ → New Workspace Board** in the tab bar. Any
   `.orcaboard` file also opens as the board; the file only opens it, the boards are stored by the plugin.
+- Open **Details** on a task card to add a description, acceptance criteria and a checklist.
+  **⋯** sets the board's prompt template (`{title}`, `{description}`, `{criteria}`,
+  `{checklist}`) and whether tasks must be ready before **Start**.
+- Notifications are switched in **Settings → Plugins → Workspace Board**.
 - Start an agent in a workspace and its card moves to **In progress**. When the agent finishes,
   the card moves to **In review** (turn this off per board under **⋯**).
 
@@ -149,10 +161,16 @@ Then open the **Board** panel from Orca's sidebar.
 It runs a background worker (`trusted-worker`), because only a worker may list workspaces.
 That worker runs with your user account's access. It reads workspace names, branches, paths
 and agent status, opens workspaces, creates workspaces and starts agents when you press
-**Start** on a task, and stores its boards in the plugin's own storage.
-Its only network use is pull and merge request status: every few minutes, and when an agent
-finishes, it runs `gh` (for github.com repos) or `glab` (for any other host) in each workspace on
-this machine, using your own sign-in. It sends nothing else anywhere. Without the tool, or signed
+**Start** or **Fix it**, shows desktop notifications, and stores its boards and settings in the
+plugin's own storage.
+
+**Fix it** quotes review comments into the agent's prompt. Anyone who can comment on the pull or
+merge request wrote them, so the board never starts an agent from them on its own: you read the
+prompt, edit it, and press **Start**. On public repos, read it with care.
+Its only network use is pull and merge request status and, for **Fix it**, their comments and
+checks: every few minutes, and when an agent finishes, it runs `gh` (for github.com repos) or
+`glab` (for GitLab hosts you signed in to) in each workspace on this machine, using your own
+sign-in. It sends nothing else anywhere. Without the tool, or signed
 out, the board works and shows no status for those repos.
 
 ## Tests
@@ -166,4 +184,8 @@ node --test test/board-state.test.mjs
 - `orca-plugin.json`: manifest
 - `worker/main.mjs`: talks to Orca, stores boards, answers the panel
 - `worker/board-state.mjs`: board rules (placement, auto-review, cleanup), shared with the panel
-- `panel/board.html`, `board.css`, `board.js`: the board
+- `worker/task-details.mjs`: task fields, readiness, prompt template filling
+- `worker/alerts.mjs`: which changes notify, and the status bar text
+- `worker/feedback.mjs`: review comments and failing checks for **Fix it**
+- `worker/pr-status.mjs`, `mr-status.mjs`, `review-status.mjs`, `cli.mjs`: pull and merge request status
+- `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`: the board

@@ -42,6 +42,9 @@
     <label class="check"><input id="fStart" type="checkbox" checked> Move a card from the first column to In progress when its agent starts</label>
     <label class="check"><input id="fAuto" type="checkbox" checked> Move a card from In progress to In review when its agent finishes</label>
     <label class="check"><input id="fDone" type="checkbox" checked> Keep a record in Done when a workspace is removed (for 30 days)</label>
+    <label class="check"><input id="fReady" type="checkbox" checked> Only start tasks that have a description and acceptance criteria</label>
+    <label for="fTemplate">Prompt template for Start (uses {title}, {description}, {criteria}, {checklist})</label>
+    <textarea id="fTemplate" rows="8"></textarea>
     <label class="check"><input id="fMerged" type="checkbox" checked> Move a card to Done when its pull request (GitHub) or merge request (GitLab) is merged</label>
     <div class="actions">
       <button id="fDelete" type="button" class="danger">Delete board</button>
@@ -69,6 +72,7 @@
     </select>
     <label for="sName">Workspace name</label>
     <input id="sName" maxlength="200" required>
+    <p id="sNotReady" class="warn" hidden></p>
     <label for="sPrompt">Prompt for the agent</label>
     <textarea id="sPrompt" rows="6"></textarea>
     <label class="check"><input id="sOpen" type="checkbox"> Open the workspace now</label>
@@ -77,6 +81,45 @@
       <span class="spacer"></span>
       <button id="sCancel" type="button">Cancel</button>
       <button id="sGo" class="primary" type="submit">Start</button>
+    </div>
+  </form>
+</div>
+<div id="taskDialog" class="overlay" hidden>
+  <form id="taskForm" class="dialog" role="dialog" aria-labelledby="taskDlgTitle">
+    <h2 id="taskDlgTitle">Task</h2>
+    <label for="tTitle">Title</label>
+    <input id="tTitle" maxlength="200" required>
+    <label for="tDescription">Description: what to build and why</label>
+    <textarea id="tDescription" rows="6" maxlength="8000"></textarea>
+    <label for="tCriteria">Acceptance criteria: how to tell it is done</label>
+    <textarea id="tCriteria" rows="4" maxlength="4000"></textarea>
+    <fieldset>
+      <legend>Checklist</legend>
+      <ul id="tChecklist" class="checklist"></ul>
+      <input id="tNewStep" placeholder="Add a step, then Enter" maxlength="200" aria-label="New checklist step">
+    </fieldset>
+    <p id="tReady" class="muted"></p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="tCancel" type="button">Cancel</button>
+      <button class="primary" type="submit">Save</button>
+    </div>
+  </form>
+</div>
+<div id="fixDialog" class="overlay" hidden>
+  <form id="fixForm" class="dialog" role="dialog" aria-labelledby="fixTitle">
+    <h2 id="fixTitle">Fix it</h2>
+    <p class="muted" id="fixWhat"></p>
+    <label for="xAgent">Agent</label>
+    <select id="xAgent"></select>
+    <label for="xPrompt">Prompt for the agent</label>
+    <textarea id="xPrompt" rows="12"></textarea>
+    <p class="warn">Read the prompt before starting. It quotes comments from the pull or merge request,
+      and anyone who can comment there wrote them. Remove anything you would not ask the agent to do.</p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="xCancel" type="button">Cancel</button>
+      <button id="xGo" class="primary" type="submit">Start</button>
     </div>
   </form>
 </div>

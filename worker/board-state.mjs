@@ -1,4 +1,5 @@
 // Pure board logic: no Orca calls, so it can be checked with plain Node.
+import { cleanTaskDetails, cleanTemplate } from './task-details.mjs'
 
 export const STORE_KEY = 'boards-v1'
 export const MAX_BOARDS = 20
@@ -81,6 +82,8 @@ export function makeBoard(input, existing) {
     autoStart: input?.autoStart !== false,
     autoDone: input?.autoDone !== false,
     autoMerged: input?.autoMerged !== false,
+    requireReady: input?.requireReady !== false,
+    promptTemplate: cleanTemplate(input?.promptTemplate),
     place: existing?.place ?? {},
     autoAt: existing?.autoAt ?? {},
     startAt: existing?.startAt ?? {},
@@ -109,7 +112,8 @@ export function normalizeState(raw) {
           boardId: t.boardId,
           title: cleanText(t.title, TITLE_MAX) || 'Untitled task',
           col: typeof t.col === 'string' ? t.col : '',
-          createdAt: Number(t.createdAt) || Date.now()
+          createdAt: Number(t.createdAt) || Date.now(),
+          ...cleanTaskDetails(t)
         }))
         .slice(0, MAX_TASKS)
     : []

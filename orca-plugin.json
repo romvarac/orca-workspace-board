@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "workspace-board",
   "name": "Workspace Board",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Jira-style boards of your Orca workspaces: columns from Todo to Done, live agent status on each card, drag to move, several boards, a full-width tab, and task cards for work with no workspace yet.",
   "engines": {
     "orca": ">=1.4.259"
@@ -48,6 +48,41 @@
         "extension": ".orcaboard",
         "template": "templates/board.orcaboard"
       }
+    ],
+    "statusBarItems": [
+      {
+        "id": "board-status",
+        "text": "Board",
+        "icon": "blocks",
+        "tooltip": "Workspace Board",
+        "command": "open-needs-you"
+      }
+    ],
+    "commands": [
+      {
+        "id": "open-needs-you",
+        "title": "Workspace Board: Open the workspace that needs you"
+      }
+    ],
+    "settings": [
+      {
+        "key": "notifyNeedsYou",
+        "title": "Notify when an agent needs you",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "notifyCi",
+        "title": "Notify when CI starts failing on a pull or merge request",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "notifyReview",
+        "title": "Notify when a pull or merge request is approved or merged",
+        "type": "boolean",
+        "default": true
+      }
     ]
   },
   "capabilities": [
@@ -68,6 +103,12 @@
     },
     {
       "kind": "agent:launch"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "settings:own"
     }
   ]
 }

@@ -7,6 +7,7 @@ import {
   applyAgentStarts,
   applyAutoReview,
   applyMerged,
+  belongsTo,
   archiveRemoved,
   cleanTaskTitle,
   makeBoard,
@@ -16,12 +17,17 @@ import {
   pruneGone,
   rememberWorkspaces
 } from './board-state.mjs'
-import { canCheck, knownTool, readReview } from './review-status.mjs'
+import { canCheck, knownTool, providerOf, readReview } from './review-status.mjs'
+import { buildFixPrompt, readFeedback } from './feedback.mjs'
+import { cleanTaskDetails, readiness } from './task-details.mjs'
+import { diffAlerts, statusBarFor, workspaceToOpen } from './alerts.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
 const PR_CONCURRENCY = 3
 const PR_MAX_PER_ROUND = 60
+// The status bar keeps this worker running, so a light refresh keeps its counts current.
+const STATUS_REFRESH_MS = 60 * 1000
 const START_AGENTS = new Set(['claude', 'codex', 'cursor', 'opencode', 'copilot', 'amp', 'goose'])
 
 /** @type {import('orca/worker').Activate} */
@@ -77,8 +83,41 @@ export default async function activate(orca) {
     void pollPrs()
     const { lastSeen, ...forPanel } = state
     const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+    void announce(withPr)
     return { ...forPanel, workspaces: withPr, truncated, tools }
   }
+
+  // Desktop notifications for changes worth interrupting for, and the status bar counts.
+  let alertMemory = {}
+  let lastWithPr = []
+  async function announce(withPr) {
+    lastWithPr = withPr
+    try {
+      const prefs = {
+        needsYou: (await orca.settings.get('notifyNeedsYou')) !== false,
+        ci: (await orca.settings.get('notifyCi')) !== false,
+        review: (await orca.settings.get('notifyReview')) !== false
+      }
+      const { alerts, next } = diffAlerts(alertMemory, withPr, prefs)
+      alertMemory = next
+      for (const alert of alerts) await orca.host.call('notifications.show', alert)
+      if (orca.host.has('statusBar.update')) {
+        await orca.host.call('statusBar.update', { id: 'board-status', ...statusBarFor(withPr) })
+      }
+    } catch (error) {
+      orca.log(`announce failed: ${error?.code ?? ''} ${error?.message ?? error}`)
+    }
+  }
+
+  orca.commands.register('open-needs-you', async () => {
+    const target = workspaceToOpen(lastWithPr)
+    if (target) {
+      await orca.host.call('workspace.open', { workspaceId: target.id })
+      return
+    }
+    await orca.host.call('notifications.show', { title: 'Nothing needs you', body: 'No agent is waiting and no CI is failing.' })
+  })
+  setInterval(() => { void snapshot().catch((e) => orca.log(`status refresh failed: ${e.message}`)) }, STATUS_REFRESH_MS)
 
   // Pull request status, read with gh in the background so the board never waits on GitHub.
   const prCache = new Map() // workspace id -> { pr, at }
@@ -131,6 +170,7 @@ export default async function activate(orca) {
       if (changed) {
         const prs = new Map([...prCache].map(([id, entry]) => [id, entry.pr]))
         await withState((s) => applyMerged(s, lastList, prs))
+        void announce(lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null })))
       }
     } finally {
       polling = false
@@ -214,6 +254,17 @@ export default async function activate(orca) {
     })
   )
 
+  orca.panels.handle('task.update', ({ taskId, title, ...details }) =>
+    withState((state) => {
+      const task = state.tasks.find((t) => t.id === taskId)
+      if (!task) throw Object.assign(new Error('That task no longer exists'), { code: 'conflict' })
+      const cleanTitle = cleanTaskTitle(title)
+      if (cleanTitle) task.title = cleanTitle
+      Object.assign(task, cleanTaskDetails(details))
+      return { ok: true }
+    })
+  )
+
   orca.panels.handle('task.delete', ({ taskId }) =>
     withState((state) => {
       state.tasks = state.tasks.filter((t) => t.id !== taskId)
@@ -231,6 +282,13 @@ export default async function activate(orca) {
   orca.panels.handle('task.start', async ({ taskId, boardId, projectId, agent, name, prompt, open }) => {
     if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
     if (typeof projectId !== 'string' || !projectId) throw Object.assign(new Error('Pick a project'), { code: 'invalid_params' })
+    const stored = normalizeState(await orca.storage.get(STORE_KEY))
+    const board = stored.boards.find((b) => b.id === boardId)
+    const task = stored.tasks.find((t) => t.id === taskId)
+    if (board?.requireReady && task) {
+      const { ready, missing } = readiness(task)
+      if (!ready) throw Object.assign(new Error(`Not ready: add ${missing.join(' and ')}`), { code: 'invalid_params' })
+    }
     const cleanName = cleanTaskTitle(name)
     const cleanPrompt = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
     const created = await orca.host.call('workspace.create', {
@@ -252,6 +310,37 @@ export default async function activate(orca) {
       if (hasColumn(board, 'in-progress')) board.place[workspaceId] = 'in-progress'
     })
     return { workspaceId }
+  })
+
+  // Fix it, step 1: the prompt, built from the request's review comments and failing checks.
+  // The panel shows it to the person, who edits it and presses Start; nothing runs before that.
+  const findLocal = (workspaceId) => {
+    const ws = lastList.find((w) => w.id === workspaceId)
+    if (!ws || !canCheck(ws)) throw Object.assign(new Error('Fix it works for workspaces on this machine only'), { code: 'invalid_params' })
+    return ws
+  }
+  orca.panels.handle('fix.prepare', async ({ workspaceId }) => {
+    const ws = findLocal(workspaceId)
+    const provider = await providerOf(ws)
+    if (!provider) throw Object.assign(new Error('No signed-in GitHub or GitLab for this repo'), { code: 'invalid_params' })
+    const feedback = await readFeedback(ws, provider)
+    if (!feedback?.number) throw Object.assign(new Error('No open pull or merge request for this branch'), { code: 'invalid_params' })
+    return { prompt: buildFixPrompt(feedback), comments: feedback.comments.length, checks: feedback.checks.length }
+  })
+
+  // Fix it, step 2: start the agent in the same workspace and put the card back in In progress.
+  orca.panels.handle('fix.start', async ({ workspaceId, agent, prompt }) => {
+    if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
+    const ws = findLocal(workspaceId)
+    const text = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
+    if (!text) throw Object.assign(new Error('The prompt is empty'), { code: 'invalid_params' })
+    await orca.host.call('agent.launch', { workspaceId: ws.id, agent, prompt: text })
+    await withState((state) => {
+      for (const board of state.boards) {
+        if (belongsTo(board, ws) && board.columns.some((c) => c.id === 'in-progress')) board.place[ws.id] = 'in-progress'
+      }
+    })
+    return { ok: true }
   })
 
   orca.panels.handle('workspace.open', async ({ workspaceId }) => {

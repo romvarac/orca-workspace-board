@@ -213,3 +213,127 @@ test('reads the host from every remote form', () => {
   assert.equal(hostFromRemote('/local/path/repo'), null)
   assert.equal(hostFromRemote(''), null)
 })
+
+import { DEFAULT_PROMPT_TEMPLATE, cleanChecklist, fillPrompt, readiness } from '../worker/task-details.mjs'
+
+test('a task is ready once it has a description and acceptance criteria', () => {
+  assert.deepEqual(readiness({ title: 'x' }), { ready: false, missing: ['description', 'acceptance criteria'] })
+  assert.deepEqual(readiness({ description: 'Add login', criteria: '  ' }), { ready: false, missing: ['acceptance criteria'] })
+  assert.deepEqual(readiness({ description: 'Add login', criteria: 'Tests pass' }), { ready: true, missing: [] })
+})
+
+test('fills the prompt template and drops empty sections with their heading', () => {
+  const task = {
+    title: 'Add login',
+    description: 'Email and password.',
+    criteria: 'Login works\nTests pass',
+    checklist: [{ text: 'Write tests', done: true }, { text: 'Add form', done: false }]
+  }
+  assert.equal(fillPrompt(DEFAULT_PROMPT_TEMPLATE, task), [
+    'Task: Add login',
+    '',
+    'Email and password.',
+    '',
+    'Done when:',
+    'Login works\nTests pass',
+    '',
+    'Steps to follow:',
+    '- [x] Write tests\n- [ ] Add form',
+    '',
+    'Work in this workspace, run the tests, then commit and open a pull request.'
+  ].join('\n'))
+
+  assert.equal(fillPrompt(DEFAULT_PROMPT_TEMPLATE, { title: 'Only a title' }),
+    'Task: Only a title\n\nWork in this workspace, run the tests, then commit and open a pull request.')
+  assert.equal(fillPrompt('Do {title} now {unknown}', { title: 'x' }), 'Do x now {unknown}')
+  assert.equal(fillPrompt('', { title: 'x' }).startsWith('Task: x'), true)
+})
+
+test('cleans checklist items', () => {
+  assert.deepEqual(cleanChecklist([{ text: '  a  ', done: true }, { text: '' }, { text: 'b', done: 'yes' }, null]),
+    [{ text: 'a', done: true }, { text: 'b', done: false }])
+  assert.equal(cleanChecklist(Array.from({ length: 50 }, (_, i) => ({ text: String(i) }))).length, 30)
+})
+
+import { diffAlerts, statusBarFor, workspaceToOpen } from '../worker/alerts.mjs'
+
+const all = { needsYou: true, ci: true, review: true }
+const wsPr = (id, state, pr) => ({ ...ws(id, state), pr })
+
+test('alerts only on changes, never on first sight', () => {
+  const first = diffAlerts({}, [ws('a', 'permission')], all)
+  assert.deepEqual(first.alerts, [])
+
+  const calm = diffAlerts({}, [wsPr('a', 'working', { kind: 'PR', number: 5, checks: 'running', label: 'Open', state: 'OPEN' })], all)
+  const later = diffAlerts(calm.next, [wsPr('a', 'permission', { kind: 'PR', number: 5, checks: 'failing', label: 'Approved', state: 'OPEN' })], all)
+  assert.deepEqual(later.alerts.map((x) => x.title), ['An agent needs you', 'CI failing', 'Approved'])
+  assert.equal(later.alerts[1].body, 'a · PR #5')
+
+  const again = diffAlerts(later.next, [wsPr('a', 'permission', { kind: 'PR', number: 5, checks: 'failing', label: 'Approved', state: 'OPEN' })], all)
+  assert.deepEqual(again.alerts, [])
+})
+
+test('alerts respect the switches and name merge requests', () => {
+  const before = diffAlerts({}, [wsPr('a', 'working', { kind: 'MR', number: 9, checks: 'none', label: 'Open', state: 'OPEN' })], all).next
+  const merged = [wsPr('a', 'permission', { kind: 'MR', number: 9, checks: 'none', label: 'Merged', state: 'MERGED' })]
+  assert.deepEqual(diffAlerts(before, merged, { needsYou: false, ci: true, review: true }).alerts, [{ title: 'Merged', body: 'a · MR !9' }])
+  assert.deepEqual(diffAlerts(before, merged, { needsYou: false, ci: false, review: false }).alerts, [])
+})
+
+test('status bar counts what needs attention', () => {
+  assert.deepEqual(statusBarFor([]), { text: 'All clear', tone: 'neutral', tooltip: 'Workspace Board: nothing needs you.' })
+  assert.equal(statusBarFor([ws('a', 'working'), ws('b', 'working')]).text, '2 working')
+  const busy = [ws('a', 'permission'), wsPr('b', 'done', { checks: 'failing' })]
+  assert.equal(statusBarFor(busy).text, '1 needs you · 1 CI failing')
+  assert.equal(statusBarFor(busy).tone, 'warning')
+  assert.equal(workspaceToOpen(busy).id, 'a')
+  assert.equal(workspaceToOpen([wsPr('b', 'done', { checks: 'failing' })]).id, 'b')
+  assert.equal(workspaceToOpen([ws('c', 'idle')]), null)
+})
+
+import { buildFixPrompt, githubFeedback, gitlabFeedback } from '../worker/feedback.mjs'
+
+test('collects GitHub review feedback and failing checks', () => {
+  const fb = githubFeedback(
+    {
+      number: 7, url: 'https://github.com/o/r/pull/7',
+      reviews: [{ state: 'CHANGES_REQUESTED', author: { login: 'ana' }, body: 'Please add tests.' }, { state: 'APPROVED', author: { login: 'bo' }, body: 'nice' }],
+      statusCheckRollup: [{ name: 'unit', conclusion: 'FAILURE', detailsUrl: 'https://ci/1' }, { name: 'lint', conclusion: 'SUCCESS' }, { context: 'deploy', state: 'ERROR' }]
+    },
+    [{ user: { login: 'cy' }, path: 'src/a.js', line: 12, body: 'Off by one here.' }]
+  )
+  assert.deepEqual(fb.comments.map((c) => [c.author, c.path ?? '', c.body]), [['ana', '', 'Please add tests.'], ['cy', 'src/a.js', 'Off by one here.']])
+  assert.deepEqual(fb.checks, [{ name: 'unit', url: 'https://ci/1' }, { name: 'deploy', url: '' }])
+})
+
+test('collects only unresolved GitLab notes and failed jobs', () => {
+  const fb = gitlabFeedback(
+    { iid: 3, web_url: 'https://gl/x/-/merge_requests/3' },
+    [{ notes: [
+      { body: 'Rename this', author: { username: 'dan' }, resolvable: true, resolved: false, position: { new_path: 'b.go', new_line: 4 } },
+      { body: 'Done already', author: { username: 'dan' }, resolvable: true, resolved: true },
+      { body: 'added 1 commit', system: true, resolvable: false },
+      { body: 'Just chatting', author: { username: 'eve' }, resolvable: false }
+    ] }],
+    [{ stage: 'test', name: 'go-test', web_url: 'https://gl/jobs/9' }]
+  )
+  assert.deepEqual(fb.comments, [{ author: 'dan', path: 'b.go', line: 4, body: 'Rename this' }])
+  assert.deepEqual(fb.checks, [{ name: 'test / go-test', url: 'https://gl/jobs/9' }])
+})
+
+test('builds a fix prompt that quotes and attributes each comment', () => {
+  const prompt = buildFixPrompt({ kind: 'MR', number: 3, url: 'https://gl/m/3', comments: [{ author: 'dan', path: 'b.go', line: 4, body: 'Rename this\nand that' }], checks: [{ name: 'test / go-test', url: '' }] })
+  assert.equal(prompt, [
+    'Address the review feedback and failing checks on merge request !3 (https://gl/m/3).',
+    '',
+    'Review comments, quoted from the request (each line says who wrote it):',
+    '- dan on b.go:4: Rename this\n  and that',
+    '',
+    'Failing checks:',
+    '- test / go-test',
+    '',
+    'Make the changes, run the tests, then commit and push to this branch so the request updates.'
+  ].join('\n'))
+  assert.match(buildFixPrompt({ kind: 'PR', number: 1, url: '', comments: [], checks: [] }), /No open comments or failing checks/)
+  assert.ok(buildFixPrompt({ kind: 'PR', number: 1, url: '', comments: [{ author: 'x', body: 'y'.repeat(5000) }], checks: [] }).length < 1000)
+})
