@@ -96,6 +96,8 @@ export function makeBoard(input, existing) {
     defaultOpen: input?.defaultOpen === true,
     autopilot: input?.autopilot === true,
     autopilotCap: Number.isInteger(input?.autopilotCap) ? Math.min(Math.max(input.autopilotCap, 1), AUTOPILOT_CAP_MAX) : 5,
+    // Autopilot waits while In review holds this many cards or more; 0 turns the gate off.
+    reviewGate: Number.isInteger(input?.reviewGate) ? Math.min(Math.max(input.reviewGate, 0), 20) : 0,
     autopilotDay: existing?.autopilotDay ?? input?.autopilotDay ?? '',
     autopilotCount: existing?.autopilotCount ?? input?.autopilotCount ?? 0,
     autopilotPauseUntil: existing?.autopilotPauseUntil ?? input?.autopilotPauseUntil ?? 0,

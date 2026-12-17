@@ -525,3 +525,62 @@ test('a workspace unseen for over a week is forgotten', () => {
   pruneGone(state, [])
   assert.equal(state.boards[0].place.old, undefined)
 })
+
+import { byPriority } from '../worker/task-details.mjs'
+
+test('tasks sort by priority, then age, and keep medium as the default', () => {
+  const tasks = [
+    { id: 'old-low', priority: 'low', createdAt: 1 },
+    { id: 'new-high', priority: 'high', createdAt: 9 },
+    { id: 'none', createdAt: 2 },
+    { id: 'old-high', priority: 'high', createdAt: 3 },
+    { id: 'med', priority: 'medium', createdAt: 1 }
+  ]
+  assert.deepEqual([...tasks].sort(byPriority).map((t) => t.id), ['old-high', 'new-high', 'med', 'none', 'old-low'])
+  assert.equal(normalizeState({ boards: [{ id: 'b', name: 'B' }], tasks: [{ id: 't', boardId: 'b', title: 'x', priority: 'urgent' }] }).tasks[0].priority, 'medium')
+})
+
+test('Autopilot takes the highest priority ready task first', () => {
+  const state = pilotState({}, [{ id: 'old', title: 'Old', priority: 'low' }, { id: 'urgent', title: 'Urgent', priority: 'high' }])
+  assert.equal(autopilotStatus(state, state.boards[0], [], NOON).taskId, 'urgent')
+})
+
+test('the review gate holds Autopilot while too much waits in In review', () => {
+  const state = pilotState({ reviewGate: 2 }, [{ id: 'next', title: 'Next' }, { id: 'rv', title: 'In review task', col: 'in-review' }])
+  const board = state.boards[0]
+  board.place.a = 'in-review'
+  const gated = autopilotStatus(state, board, [ws('a', 'done')], NOON)
+  assert.equal(gated.state, 'gated')
+  assert.match(gated.reason, /2 cards in In review \(gate 2\)/)
+
+  board.place.a = 'done'
+  assert.equal(autopilotStatus(state, board, [ws('a', 'done')], NOON).state, 'start')
+  board.reviewGate = 0
+  board.place.a = 'in-review'
+  assert.equal(autopilotStatus(state, board, [ws('a', 'done')], NOON).state, 'start')
+  assert.equal(normalizeState({ boards: [{ id: 'b', name: 'B', reviewGate: 99 }] }).boards[0].reviewGate, 20)
+})
+
+import { mergeCommand, mergeEligibility } from '../worker/merge.mjs'
+
+test('only approved requests without failing or running CI can be merged', () => {
+  const pr = (label, checks = 'passing', state = 'OPEN') => ({ kind: 'PR', number: 7, state, label, checks })
+  assert.deepEqual(mergeEligibility(pr('Approved')), { ok: true, reason: '' })
+  assert.deepEqual(mergeEligibility(pr('Ready to merge', 'none')), { ok: true, reason: '' })
+  assert.equal(mergeEligibility(pr('Approved', 'failing')).reason, 'CI is failing')
+  assert.equal(mergeEligibility(pr('Approved', 'running')).reason, 'CI is still running')
+  assert.match(mergeEligibility(pr('Review required')).reason, /not approved/)
+  assert.equal(mergeEligibility(pr('Draft')).reason, 'It is still a draft')
+  assert.equal(mergeEligibility(pr('Merged', 'none', 'MERGED')).reason, 'It is merged')
+  assert.equal(mergeEligibility(null).ok, false)
+})
+
+test('merge commands name the request and never prompt or delete branches', () => {
+  assert.deepEqual(mergeCommand('github', 7, 'squash'), { tool: 'gh', args: ['pr', 'merge', '7', '--squash'] })
+  assert.deepEqual(mergeCommand('github', 7, 'rebase').args, ['pr', 'merge', '7', '--rebase'])
+  assert.deepEqual(mergeCommand('gitlab', 42, 'merge'), { tool: 'glab', args: ['mr', 'merge', '42', '--yes'] })
+  assert.deepEqual(mergeCommand('gitlab', 42, 'squash').args, ['mr', 'merge', '42', '--yes', '--squash'])
+  assert.throws(() => mergeCommand('github', 7, '--admin'), /Unknown merge method/)
+  assert.throws(() => mergeCommand('github', '7; rm -rf /', 'squash'), /Bad request number/)
+  assert.throws(() => mergeCommand(null, 7, 'squash'), /No signed-in/)
+})

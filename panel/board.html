@@ -16,6 +16,12 @@
   <div class="tools">
     <input id="search" type="search" placeholder="Search workspaces" aria-label="Search workspaces">
     <select id="project" aria-label="Project"><option value="">All projects</option></select>
+    <select id="priority" aria-label="Task priority">
+      <option value="">All priorities</option>
+      <option value="high">High priority</option>
+      <option value="medium">Medium priority</option>
+      <option value="low">Low priority</option>
+    </select>
     <button id="standup" type="button">Standup</button>
     <button id="addTask" class="primary" type="button">Add task</button>
     <button id="editBoard" type="button" aria-label="Board settings" title="Board settings">⋯</button>
@@ -66,6 +72,8 @@
       <label class="check"><input id="fAutopilot" type="checkbox"> Start the next ready task by itself when In progress has room</label>
       <label for="fCap">At most this many starts a day</label>
       <input id="fCap" type="number" min="1" max="20" value="5">
+      <label for="fGate">Wait while In review holds this many cards (0 = never wait)</label>
+      <input id="fGate" type="number" min="0" max="20" value="0">
       <p class="muted">Needs a default project and agent above, and a limit on In progress (such as
         <code>In progress | 3</code>). It takes tasks from the first column, oldest first, only when ready.
         Each start creates a workspace and runs an agent on your subscription.</p>
@@ -117,6 +125,12 @@
     <h2 id="taskDlgTitle">Task</h2>
     <label for="tTitle">Title</label>
     <input id="tTitle" maxlength="200" required>
+    <label for="tPriority">Priority</label>
+    <select id="tPriority">
+      <option value="high">High</option>
+      <option value="medium">Medium</option>
+      <option value="low">Low</option>
+    </select>
     <label for="tDescription">Description: what to build and why</label>
     <textarea id="tDescription" rows="6" maxlength="8000"></textarea>
     <label for="tCriteria">Acceptance criteria: how to tell it is done</label>
@@ -220,6 +234,25 @@
       <button id="suCopy" class="primary" type="button">Copy</button>
     </div>
   </div>
+</div>
+<div id="mergeDialog" class="overlay" hidden>
+  <form id="mergeForm" class="dialog" role="dialog" aria-labelledby="mTitle">
+    <h2 id="mTitle">Merge</h2>
+    <p id="mWhat"></p>
+    <label for="mMethod">How to merge</label>
+    <select id="mMethod">
+      <option value="squash">Squash into one commit</option>
+      <option value="merge">Merge commit</option>
+      <option value="rebase">Rebase</option>
+    </select>
+    <p class="warn">This merges on GitHub or GitLab right away, with your own sign-in. Your repo's
+      rules (required reviews, protected branches) still apply and can refuse it.</p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="mCancel" type="button">Cancel</button>
+      <button id="mGo" class="primary" type="submit">Merge</button>
+    </div>
+  </form>
 </div>
 <script type="module" src="board.js"></script>
 </body>

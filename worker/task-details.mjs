@@ -37,12 +37,24 @@ export function cleanChecklist(items) {
     .slice(0, CHECKLIST_MAX)
 }
 
+export const PRIORITIES = ['high', 'medium', 'low']
+const PRIORITY_RANK = { high: 0, medium: 1, low: 2 }
+
+/** Sort key: higher priority first; a task without one counts as medium. */
+export const priorityRank = (task) => PRIORITY_RANK[task?.priority] ?? PRIORITY_RANK.medium
+
+/** Tasks in the order they should be done: priority, then oldest first. */
+export function byPriority(a, b) {
+  return priorityRank(a) - priorityRank(b) || a.createdAt - b.createdAt
+}
+
 /** The detail fields of a task, from storage or panel input. */
 export function cleanTaskDetails(input) {
   return {
     description: cleanBlock(input?.description, DESCRIPTION_MAX),
     criteria: cleanBlock(input?.criteria, CRITERIA_MAX),
-    checklist: cleanChecklist(input?.checklist)
+    checklist: cleanChecklist(input?.checklist),
+    priority: PRIORITIES.includes(input?.priority) ? input.priority : 'medium'
   }
 }
 

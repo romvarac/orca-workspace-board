@@ -1,7 +1,7 @@
 // Autopilot: when a board's In progress column has room, start its next ready task. Pure: the
 // worker asks what to do, starts at most one task per check, and records the result.
 import { belongsTo, columnFor } from './board-state.mjs'
-import { readiness } from './task-details.mjs'
+import { byPriority, readiness } from './task-details.mjs'
 
 /** A failed start is not retried for this long, so one broken task cannot loop. */
 export const RETRY_AFTER_MS = 60 * 60 * 1000
@@ -15,8 +15,9 @@ export function localDay(now = Date.now()) {
 const startsToday = (board, now) => (board.autopilotDay === localDay(now) ? board.autopilotCount : 0)
 
 /**
+ * Next task: highest priority first, then oldest.
  * Where a board's Autopilot stands: `off`, `paused` (a start just failed), `blocked` (a setting is
- * missing, or the workspace list is incomplete), `full` (In progress
+ * missing, or the workspace list is incomplete), `gated` (too much waits in In review), `full` (In progress
  * is at its limit), `capped` (daily cap used), `idle` (no ready task), or `start` with the task
  * to start. `reason` is a short line for the board's badge.
  */
@@ -36,16 +37,23 @@ export function autopilotStatus(state, board, workspaces, now = Date.now(), trun
   const first = board.columns[0].id
   const taskCol = (t) => (board.columns.some((c) => c.id === t.col) ? t.col : first)
   const tasks = state.tasks.filter((t) => t.boardId === board.id)
-  const busy =
-    workspaces.filter((w) => belongsTo(board, w) && columnFor(board, w) === 'in-progress').length +
-    tasks.filter((t) => taskCol(t) === 'in-progress').length
+  const countIn = (col) =>
+    workspaces.filter((w) => belongsTo(board, w) && columnFor(board, w) === col).length +
+    tasks.filter((t) => taskCol(t) === col).length
+  if (board.reviewGate > 0 && board.columns.some((c) => c.id === 'in-review')) {
+    const waiting = countIn('in-review')
+    if (waiting >= board.reviewGate) {
+      return { ...base, state: 'gated', reason: `Autopilot waiting for review: ${waiting} cards in In review (gate ${board.reviewGate})` }
+    }
+  }
+  const busy = countIn('in-progress')
   if (busy >= progress.limit) return { ...base, state: 'full', reason: `Autopilot waiting: In progress is full (${busy}/${progress.limit})` }
   if (base.today >= base.cap) return { ...base, state: 'capped', reason: `Autopilot paused: ${base.cap} starts today` }
   const next = tasks
     .filter((t) => taskCol(t) === first)
     .filter((t) => !(t.autopilotSkipUntil > now))
     .filter((t) => !board.requireReady || readiness(t).ready)
-    .sort((a, b) => a.createdAt - b.createdAt)[0]
+    .sort(byPriority)[0]
   if (!next) return { ...base, state: 'idle', reason: 'Autopilot on: no ready task in the first column' }
   return { ...base, state: 'start', reason: `Autopilot starting ${next.title}`, taskId: next.id }
 }

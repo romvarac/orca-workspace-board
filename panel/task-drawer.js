@@ -46,6 +46,7 @@ export function openTaskDrawer(task, onSave) {
   $('tTitle').value = task.title
   $('tDescription').value = task.description ?? ''
   $('tCriteria').value = task.criteria ?? ''
+  $('tPriority').value = task.priority ?? 'medium'
   $('tNewStep').value = ''
   drawChecklist()
   $('taskDialog').hidden = false
@@ -77,7 +78,8 @@ $('taskForm').addEventListener('submit', async (e) => {
     title: $('tTitle').value,
     description: $('tDescription').value,
     criteria: $('tCriteria').value,
-    checklist: current.checklist
+    checklist: current.checklist,
+    priority: $('tPriority').value
   })
   close()
 })

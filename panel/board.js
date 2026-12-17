@@ -1,8 +1,9 @@
 import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspaceNameFor } from '../worker/board-state.mjs'
-import { DEFAULT_PROMPT_TEMPLATE, fillPrompt, readiness } from '../worker/task-details.mjs'
+import { DEFAULT_PROMPT_TEMPLATE, byPriority, fillPrompt, readiness } from '../worker/task-details.mjs'
 import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
 import { closeCardDrawer, openCardDrawer, updateCardDrawer } from './card-drawer.js'
 import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '../worker/fix-prompt.mjs'
+import { mergeEligibility } from '../worker/merge-rules.mjs'
 
 {
   const POLL_MS = 30000
@@ -82,8 +83,10 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     const ws = data.workspaces.filter((w) => belongsTo(b, w))
       .filter((w) => !project || w.project === project)
       .filter((w) => !q || `${w.name} ${w.branch ?? ''} ${w.project ?? ''}`.toLowerCase().includes(q))
+    const priority = $('priority').value
     const tasks = data.tasks.filter((t) => t.boardId === b.id)
       .filter((t) => !project && (!q || t.title.toLowerCase().includes(q)))
+      .filter((t) => !priority || (t.priority ?? 'medium') === priority)
     const done = (data.done ?? []).filter((d) => d.boardId === b.id)
       .filter((d) => !project || d.project === project)
       .filter((d) => !q || `${d.name} ${d.branch} ${d.project}`.toLowerCase().includes(q))
@@ -184,6 +187,52 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     return span
   }
 
+  // Merge from the board: shown for approved requests whose CI is not failing or running.
+  const canMerge = (ws) => (!ws.hostId || ws.hostId === 'local') && mergeEligibility(ws.pr).ok
+  let merging = null
+  function mergeButton(ws, fromDrawer = false) {
+    const button = el('button', null, 'Merge')
+    button.type = 'button'
+    button.title = `Merge ${ws.pr.kind === 'MR' ? 'MR !' : 'PR #'}${ws.pr.number}`
+    button.onclick = (e) => {
+      e.stopPropagation()
+      if (fromDrawer) closeCardDrawer()
+      openMerge(ws)
+    }
+    return button
+  }
+  function openMerge(ws) {
+    merging = ws.id
+    const name = `${ws.pr.kind === 'MR' ? 'merge request !' : 'pull request #'}${ws.pr.number}`
+    $('mWhat').textContent = `Merge ${name} of ${ws.name}${ws.project ? ` (${ws.project})` : ''} into its base branch?`
+    $('mMethod').value = store.get('mergeMethod') || 'squash'
+    $('mergeDialog').hidden = false
+    $('mMethod').focus()
+  }
+  const closeMerge = () => { $('mergeDialog').hidden = true; merging = null }
+  $('mCancel').onclick = closeMerge
+  $('mergeDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMerge() })
+  $('mergeForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    if (!merging) return
+    const go = $('mGo')
+    go.disabled = true
+    go.textContent = 'Merging…'
+    store.set('mergeMethod', $('mMethod').value)
+    try {
+      await request('review.merge', { workspaceId: merging, method: $('mMethod').value }, 60000)
+      closeMerge()
+      showError(null)
+      await load()
+    } catch (error) {
+      closeMerge()
+      showError(error)
+    } finally {
+      go.disabled = false
+      go.textContent = 'Merge'
+    }
+  })
+
   // The workspace drawer: agents, latest output, reply, history.
   let drawerId = null
   function openButton(ws) {
@@ -201,6 +250,7 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
       prRow,
       extraActions: (w) => {
         const buttons = [openButton(w)]
+        if (canMerge(w)) buttons.push(mergeButton(w, true))
         if (needsFix(w.pr) && canFix(w)) {
           const fix = el('button', null, 'Fix it')
           fix.type = 'button'
@@ -260,6 +310,7 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
       fix.onclick = (e) => { e.stopPropagation(); openFix(ws) }
       acts.append(fix)
     }
+    if (canMerge(ws)) acts.append(mergeButton(ws))
     if (ws.status?.state === 'permission') {
       const reply = el('button', null, 'Reply')
       reply.type = 'button'
@@ -283,7 +334,11 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     card.dataset.id = t.id
     card.dataset.kind = 'task'
     const top = el('div', 'top')
-    top.append(el('span', 'tag task', 'Task'), el('span', 'name', t.title))
+    top.append(el('span', 'tag task', 'Task'))
+    if (t.priority === 'high' || t.priority === 'low') {
+      top.append(el('span', `prio ${t.priority}`, t.priority === 'high' ? 'High' : 'Low'))
+    }
+    top.append(el('span', 'name', t.title))
     const row = el('div', 'row')
     row.append(el('span', 'chip none', 'No workspace yet'))
     if (b.requireReady && !readiness(t).ready) row.append(el('span', 'tag notready', 'Not ready'))
@@ -337,7 +392,7 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     const doneCol = doneColumn(b)
     b.columns.forEach((col, i) => {
       const cards = [
-        ...tasks.filter((t) => taskColumn(b, t) === col.id).map((t) => taskCard(b, t, i)),
+        ...tasks.filter((t) => taskColumn(b, t) === col.id).sort(byPriority).map((t) => taskCard(b, t, i)),
         ...ws.filter((w) => columnFor(b, w) === col.id)
           .sort((x, y) => (y.status?.lastActivityAt ?? 0) - (x.status?.lastActivityAt ?? 0))
           .map((w) => wsCard(b, w, i)),
@@ -464,6 +519,7 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     $('fOpen').checked = b?.defaultOpen ?? false
     $('fAutopilot').checked = b?.autopilot ?? false
     $('fCap').value = String(b?.autopilotCap ?? 5)
+    $('fGate').value = String(b?.reviewGate ?? 0)
     fillProjectChoice($('fProject'), b?.defaultProjectId ?? '', 'Ask each time')
     $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
     $('fDelete').hidden = !b || data.boards.length <= 1
@@ -493,6 +549,7 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
       defaultOpen: $('fOpen').checked,
       autopilot: $('fAutopilot').checked,
       autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
+      reviewGate: Math.max(0, Number.parseInt($('fGate').value, 10) || 0),
       promptTemplate: $('fTemplate').value
     }
     try {
@@ -723,13 +780,14 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
 
   $('search').addEventListener('input', () => { const b = board(); if (b) renderColumns(b) })
   $('project').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
+  $('priority').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
 
   // A media query, not a ResizeObserver: redrawing never feeds back into it.
   const narrowQuery = matchMedia(`(max-width: ${NARROW_PX - 1}px)`)
   narrow = narrowQuery.matches
   narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
 
-  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && $('standupDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
+  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && $('standupDialog').hidden && $('mergeDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
   orca.plugin.on('board.changed', reload)
 
   // In a tab the page is a custom editor for an .orcaboard file. The file only opens the board

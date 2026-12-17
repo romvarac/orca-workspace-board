@@ -27,6 +27,7 @@ import { diffAlerts, statusBarFor, workspaceToOpen } from './alerts.mjs'
 import { activityChanges, addEntry, carryActivity, pruneActivity } from './activity.mjs'
 import { RETRY_AFTER_MS, autopilotStatus, countStart } from './autopilot.mjs'
 import { buildStandup } from './standup.mjs'
+import { MERGE_METHODS, mergeEligibility, mergeRequest } from './merge.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
@@ -565,6 +566,26 @@ export default async function activate(orca) {
   orca.panels.handle('card.activity', async ({ cardId }) => {
     const state = normalizeState(await orca.storage.get(STORE_KEY))
     return { entries: [...(state.activity[cardId] ?? [])].reverse() }
+  })
+
+  // Merge from the board: only after the person confirms in the panel. The request is read again
+  // first, so a stale card (approval withdrawn, CI turned red) cannot merge.
+  orca.panels.handle('review.merge', async ({ workspaceId, method }) => {
+    if (!MERGE_METHODS.includes(method)) throw Object.assign(new Error('Unknown merge method'), { code: 'invalid_params' })
+    const ws = findLocal(workspaceId)
+    const provider = await providerOf(ws)
+    if (!provider) throw Object.assign(new Error('No signed-in GitHub or GitLab for this repo'), { code: 'invalid_params' })
+    const pr = await readReview(ws)
+    const { ok, reason } = mergeEligibility(pr)
+    if (!ok) throw Object.assign(new Error(`Not merged: ${reason}`), { code: 'conflict' })
+    await mergeRequest(ws, provider, pr.number, method)
+    const name = `${pr.kind === 'MR' ? 'MR !' : 'PR #'}${pr.number}`
+    await withState((state) => addEntry(state, ws.id, `You merged ${name} (${method})`, Date.now(), 'merge-click'))
+    // Read the new state now, so the card moves to Done without waiting for the next poll.
+    prCache.delete(ws.id)
+    forcedPr.add(ws.id)
+    void pollPrs()
+    return { ok: true, name }
   })
 
   orca.panels.handle('workspace.open', async ({ workspaceId }) => {

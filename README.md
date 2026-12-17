@@ -27,11 +27,18 @@ Jira-style boards of your Orca workspaces.
   the latest output of its terminals, its pull or merge request, and its history.
 - **Reply from the board**: when an agent needs you, **Reply** on the card opens the drawer at a box
   that types your answer into that workspace's terminal, as if you typed it there.
+- **Priority** on task cards (High, Medium, Low): High and Low show a badge, each column lists
+  tasks by priority then age, the header filters by priority, and Autopilot takes higher
+  priority first.
+- **Merge from the board**: cards whose pull or merge request is approved (or ready to merge) and
+  whose CI is not failing or running get a **Merge** button. You confirm and pick squash, merge
+  commit or rebase; it merges with your own `gh` or `glab`, and the card moves to Done.
 - **Board defaults**: a default project, agent and open-workspace choice per board, so **Start**
   is one click.
 - **Autopilot** (off by default, per board): when In progress has room under its limit, the board
   starts the next ready task from the first column with the board's defaults, at most a set number
-  a day (5 by default). The board header shows what it is doing, such as `Autopilot waiting: In
+  a day (5 by default). An optional review gate makes it wait while In review holds too many cards,
+  so agent work cannot pile up faster than it is reviewed. The board header shows what it is doing, such as `Autopilot waiting: In
   progress is full (3/3) · 2/5 today`. A task that fails to start is skipped for an hour.
 - **Standup**: one button gives a short summary of the last 24 hours, 3 days or 7 days: done, in
   review, started, what needs attention now, and what is stuck. Copy it into Slack or a meeting.
@@ -50,10 +57,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.9.1
+   https://github.com/romvarac/orca-workspace-board#v0.10.0
    ```
 
-3. Select **Continue**, check that the version is `0.9.1`, then **Install**.
+3. Select **Continue**, check that the version is `0.10.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -61,7 +68,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.9.1"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.10.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -207,6 +214,10 @@ settings and card history in the plugin's own storage.
 turned it on, only for tasks that pass the board's ready check, never more than the In progress
 limit at once, and never more than the daily cap.
 
+**Merge** changes your repository on GitHub or GitLab, so it only runs after you confirm, and the
+plugin reads the request again first: if approval was withdrawn or CI turned red since the card
+was drawn, it refuses. Your repo's own rules (required reviews, protected branches) still apply.
+
 **Reply** types exactly the one line you wrote, into a terminal of that card's workspace (the
 plugin checks it belongs there), and only when you press **Send**. Control keys such as Escape are
 dropped, not sent. Each reply is recorded in the card's history.
@@ -251,4 +262,5 @@ races and failures around Start, Autopilot and notifications, so it needs `orca 
 - `worker/activity.mjs`: card history and what goes into it
 - `worker/autopilot.mjs`: when Autopilot may start a task, and which one
 - `worker/standup.mjs`: the standup summary
+- `worker/merge-rules.mjs`, `merge.mjs`: when a request may be merged, and merging it
 - `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`, `card-drawer.js`: the board
