@@ -1,4 +1,4 @@
-import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, workspaceNameFor } from '../worker/board-state.mjs'
+import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspaceNameFor } from '../worker/board-state.mjs'
 
 {
   const POLL_MS = 30000
@@ -76,7 +76,10 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, workspaceNameFor } fr
       .filter((w) => !q || `${w.name} ${w.branch ?? ''} ${w.project ?? ''}`.toLowerCase().includes(q))
     const tasks = data.tasks.filter((t) => t.boardId === b.id)
       .filter((t) => !project && (!q || t.title.toLowerCase().includes(q)))
-    return { ws, tasks }
+    const done = (data.done ?? []).filter((d) => d.boardId === b.id)
+      .filter((d) => !project || d.project === project)
+      .filter((d) => !q || `${d.name} ${d.branch} ${d.project}`.toLowerCase().includes(q))
+    return { ws, tasks, done }
   }
 
   function renderTabs() {
@@ -202,17 +205,38 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, workspaceNameFor } fr
     return card
   }
 
+  // A workspace that was removed: a record of finished work, not a live card.
+  function doneCard(d) {
+    const card = el('article', 'card removed')
+    card.tabIndex = 0
+    const top = el('div', 'top')
+    top.append(el('span', 'name', d.name))
+    const meta = el('div', 'meta', [d.project, d.branch].filter(Boolean).join(' · '))
+    const row = el('div', 'row')
+    row.append(el('span', 'chip inactive', 'Removed'), el('span', 'when', ago(d.removedAt)))
+    const acts = el('div', 'acts')
+    const del = el('button', 'open', 'Delete')
+    del.type = 'button'
+    del.setAttribute('aria-label', `Delete the record of ${d.name}`)
+    del.onclick = () => act('done.delete', { doneId: d.id })
+    acts.append(del)
+    card.append(top, meta, row, acts)
+    return card
+  }
+
   function renderColumns(b) {
     const host = $('board')
     host.textContent = ''
     host.classList.toggle('narrow', narrow)
-    const { ws, tasks } = visibleCards(b)
+    const { ws, tasks, done } = visibleCards(b)
+    const doneCol = doneColumn(b)
     b.columns.forEach((col, i) => {
       const cards = [
         ...tasks.filter((t) => taskColumn(b, t) === col.id).map((t) => taskCard(b, t, i)),
         ...ws.filter((w) => columnFor(b, w) === col.id)
           .sort((x, y) => (y.status?.lastActivityAt ?? 0) - (x.status?.lastActivityAt ?? 0))
-          .map((w) => wsCard(b, w, i))
+          .map((w) => wsCard(b, w, i)),
+        ...(col.id === doneCol ? [...done].sort((x, y) => y.removedAt - x.removedAt).map(doneCard) : [])
       ]
       const box = el(narrow ? 'details' : 'section', 'column')
       const head = el(narrow ? 'summary' : 'div', 'head')
@@ -311,6 +335,7 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, workspaceNameFor } fr
     $('fColumns').value = columnsToText(b?.columns ?? FACTORY)
     $('fAuto').checked = b?.autoReview ?? true
     $('fStart').checked = b?.autoStart ?? true
+    $('fDone').checked = b?.autoDone ?? true
     $('fDelete').hidden = !b || data.boards.length <= 1
     $('dialog').hidden = false
     $('fName').focus()
@@ -329,7 +354,8 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, workspaceNameFor } fr
       },
       columns: textToColumns($('fColumns').value, editing?.columns ?? FACTORY),
       autoReview: $('fAuto').checked,
-      autoStart: $('fStart').checked
+      autoStart: $('fStart').checked,
+      autoDone: $('fDone').checked
     }
     try {
       const res = await request('board.save', { board: input, boardId: editing?.id })

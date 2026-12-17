@@ -4,6 +4,11 @@ export const STORE_KEY = 'boards-v1'
 export const MAX_BOARDS = 20
 export const MAX_COLUMNS = 10
 export const MAX_TASKS = 500
+export const MAX_DONE = 300
+const DAY_MS = 86400000
+export const DONE_KEEP_MS = 30 * DAY_MS
+// How long to remember a workspace Orca stopped listing, to name it if its removal arrives late.
+const SEEN_KEEP_MS = 7 * DAY_MS
 const NAME_MAX = 60
 const TITLE_MAX = 200
 
@@ -24,7 +29,9 @@ export function newId(prefix) {
 export function defaultState() {
   return {
     boards: [makeBoard({ name: 'All workspaces', source: { kind: 'all' } })],
-    tasks: []
+    tasks: [],
+    done: [],
+    lastSeen: {}
   }
 }
 
@@ -72,6 +79,7 @@ export function makeBoard(input, existing) {
     columns: cleanColumns(input?.columns),
     autoReview: input?.autoReview !== false,
     autoStart: input?.autoStart !== false,
+    autoDone: input?.autoDone !== false,
     place: existing?.place ?? {},
     autoAt: existing?.autoAt ?? {},
     startAt: existing?.startAt ?? {},
@@ -102,7 +110,27 @@ export function normalizeState(raw) {
         }))
         .slice(0, MAX_TASKS)
     : []
-  return { boards, tasks }
+  const done = Array.isArray(raw.done)
+    ? raw.done
+        .filter((d) => d && typeof d.id === 'string' && ids.has(d.boardId))
+        .map((d) => ({
+          id: d.id,
+          boardId: d.boardId,
+          workspaceId: String(d.workspaceId ?? ''),
+          name: cleanText(d.name, TITLE_MAX) || 'Removed workspace',
+          project: cleanText(d.project, TITLE_MAX),
+          branch: cleanText(d.branch, TITLE_MAX),
+          removedAt: Number(d.removedAt) || Date.now()
+        }))
+        .slice(-MAX_DONE)
+    : []
+  const lastSeen = {}
+  if (raw.lastSeen && typeof raw.lastSeen === 'object') {
+    for (const [id, w] of Object.entries(raw.lastSeen)) {
+      if (w && typeof w === 'object') lastSeen[id] = { name: String(w.name ?? ''), project: w.project ?? null, branch: w.branch ?? null, at: Number(w.at) || 0 }
+    }
+  }
+  return { boards, tasks, done, lastSeen }
 }
 
 export function cleanTaskTitle(title) {
@@ -171,6 +199,53 @@ export function applyAgentStarts(state, workspaces, starts) {
     }
   }
   return changed
+}
+
+/** Remembers what each listed workspace is called, so its Done record can name it after removal. */
+export function rememberWorkspaces(state, workspaces, now = Date.now()) {
+  for (const w of workspaces) {
+    state.lastSeen[w.id] = { name: w.name, project: w.project ?? null, branch: w.branch ?? null, at: now }
+  }
+  for (const [id, w] of Object.entries(state.lastSeen)) {
+    if (now - w.at > SEEN_KEEP_MS) delete state.lastSeen[id]
+  }
+}
+
+/**
+ * Adds a Done record on each board that showed a removed workspace. `removals` maps the
+ * workspace id Orca reported to when it was removed. Only Orca's removal event calls this, never
+ * a workspace that is merely missing from a list (an SSH host can be offline).
+ */
+export function archiveRemoved(state, removals) {
+  let changed = false
+  for (const [reported, removedAt] of removals) {
+    const id = reported in state.lastSeen
+      ? reported
+      : Object.keys(state.lastSeen).find((k) => k.endsWith(reported))
+    const seen = id && state.lastSeen[id]
+    if (!seen) continue
+    const ws = { id, ...seen }
+    for (const board of state.boards) {
+      if (!board.autoDone || !belongsTo(board, ws)) continue
+      if (state.done.some((d) => d.boardId === board.id && d.workspaceId === id)) continue
+      state.done.push({ id: newId('done'), boardId: board.id, workspaceId: id, name: seen.name, project: seen.project ?? '', branch: seen.branch ?? '', removedAt })
+      changed = true
+    }
+    delete state.lastSeen[id]
+  }
+  return changed
+}
+
+/** Drops Done records past their keep time, and the oldest past the cap. */
+export function pruneDone(state, now = Date.now()) {
+  const before = state.done.length
+  state.done = state.done.filter((d) => now - d.removedAt <= DONE_KEEP_MS).slice(-MAX_DONE)
+  return state.done.length !== before
+}
+
+/** The column Done records sit in: Done, else the board's last column. */
+export function doneColumn(board) {
+  return hasColumn(board, 'done') ? 'done' : board.columns.at(-1).id
 }
 
 /** A workspace name from a task title: lower case, dashes, short. */

@@ -6,11 +6,14 @@ import {
   MAX_TASKS,
   applyAgentStarts,
   applyAutoReview,
+  archiveRemoved,
   cleanTaskTitle,
   makeBoard,
   newId,
   normalizeState,
-  pruneGone
+  pruneDone,
+  pruneGone,
+  rememberWorkspaces
 } from './board-state.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
@@ -46,18 +49,27 @@ export default async function activate(orca) {
 
   // Agent runs that started since the last snapshot: workspace id -> when the run started.
   const pendingStarts = new Map()
+  // Workspaces Orca reported removed since the last snapshot: workspace id -> when.
+  const pendingRemovals = new Map()
 
   async function snapshot() {
     const { workspaces, truncated } = await listWorkspaces()
     const starts = new Map(pendingStarts)
     pendingStarts.clear()
+    const removals = new Map(pendingRemovals)
+    pendingRemovals.clear()
     const state = await withState((s) => {
+      // Name removed workspaces before forgetting them, then learn the current list.
+      archiveRemoved(s, removals)
+      rememberWorkspaces(s, workspaces)
+      pruneDone(s)
       applyAgentStarts(s, workspaces, starts)
       applyAutoReview(s, workspaces)
       if (!truncated) pruneGone(s, workspaces)
       return s
     }, false)
-    return { ...state, workspaces, truncated }
+    const { lastSeen, ...forPanel } = state
+    return { ...forPanel, workspaces, truncated }
   }
 
   const findBoard = (state, boardId) => {
@@ -129,6 +141,13 @@ export default async function activate(orca) {
     })
   )
 
+  orca.panels.handle('done.delete', ({ doneId }) =>
+    withState((state) => {
+      state.done = state.done.filter((d) => d.id !== doneId)
+      return { ok: true }
+    })
+  )
+
   orca.panels.handle('task.delete', ({ taskId }) =>
     withState((state) => {
       state.tasks = state.tasks.filter((t) => t.id !== taskId)
@@ -191,7 +210,10 @@ export default async function activate(orca) {
     if (id && state === 'working') pendingStarts.set(id, event.mainAgent?.stateStartedAt ?? event.receivedAt)
     refresh()
   })
-  for (const event of ['workspace.created', 'workspace.removed']) {
-    orca.events.on(event, refresh)
-  }
+  orca.events.on('workspace.removed', (event) => {
+    const id = event.workspaceListId ?? event.workspaceId
+    if (id) pendingRemovals.set(id, Date.now())
+    refresh()
+  })
+  orca.events.on('workspace.created', refresh)
 }

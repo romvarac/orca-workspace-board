@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "workspace-board",
   "name": "Workspace Board",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Jira-style boards of your Orca workspaces: columns from Todo to Done, live agent status on each card, drag to move, several boards, a full-width tab, and task cards for work with no workspace yet.",
   "engines": {
     "orca": ">=1.4.259"

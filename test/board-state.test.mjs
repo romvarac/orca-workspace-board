@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyAgentStarts, applyAutoReview, belongsTo, columnFor, makeBoard, normalizeState, pruneGone, workspaceNameFor } from '../worker/board-state.mjs'
+import { DONE_KEEP_MS, applyAgentStarts, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
 
 const ws = (id, state, lastActivityAt = 1000, extra = {}) => ({
   id, name: id, branch: `feat/${id}`, project: 'my-service', status: { state, unread: false, terminalCount: 1, lastActivityAt }, ...extra
@@ -97,4 +97,38 @@ test('a pinned workspace shows on a board whatever its branch', () => {
 test('workspace names from task titles', () => {
   assert.equal(workspaceNameFor('Tạo đơn tăng cường: API v2!'), 'tao-don-tang-cuong-api-v2')
   assert.equal(workspaceNameFor('  '), 'task')
+})
+
+test('a removed workspace leaves a Done record on each board that showed it', () => {
+  const state = normalizeState({ boards: [
+    { id: 'all', name: 'All', source: { kind: 'all' } },
+    { id: 'rel', name: 'Releases', source: { kind: 'prefix', prefix: 'release/' } },
+    { id: 'off', name: 'Off', source: { kind: 'all' }, autoDone: false }
+  ] })
+  rememberWorkspaces(state, [ws('a', 'done')], 1000)
+
+  archiveRemoved(state, new Map([['a', 2000]]))
+  assert.deepEqual(state.done.map((d) => [d.boardId, d.name, d.branch, d.removedAt]), [['all', 'a', 'feat/a', 2000]])
+
+  archiveRemoved(state, new Map([['a', 3000]]))
+  assert.equal(state.done.length, 1)
+})
+
+test('a removal Orca reports by its raw id still finds the workspace', () => {
+  const state = normalizeState({ boards: [{ id: 'all', name: 'All', source: { kind: 'all' } }] })
+  rememberWorkspaces(state, [{ ...ws('x', 'inactive'), id: 'identity:wt2:local:abc' }], 1)
+  archiveRemoved(state, new Map([['abc', 5]]))
+  assert.equal(state.done[0].workspaceId, 'identity:wt2:local:abc')
+})
+
+test('Done records expire after their keep time', () => {
+  const state = normalizeState({ boards: [{ id: 'all', name: 'All', source: { kind: 'all' } }] })
+  state.done.push({ id: 'old', boardId: 'all', name: 'old', removedAt: 0 }, { id: 'new', boardId: 'all', name: 'new', removedAt: DONE_KEEP_MS })
+  pruneDone(state, DONE_KEEP_MS + 1)
+  assert.deepEqual(state.done.map((d) => d.id), ['new'])
+})
+
+test('Done records go to Done, else the last column', () => {
+  assert.equal(doneColumn(makeBoard({ name: 'B' })), 'done')
+  assert.equal(doneColumn(makeBoard({ name: 'B', columns: [{ id: 'a', name: 'A' }, { id: 'z', name: 'Shipped' }] })), 'z')
 })

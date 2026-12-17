@@ -92,3 +92,7 @@ legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
 /* Full-width tab: more room, so a little more air around the board. */
 body.tab { padding: 4px 20px 20px; }
 body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
+
+/* A removed workspace's record: quieter than live cards, and not draggable. */
+.card.removed { cursor: default; opacity: .75; }
+.card.removed .name { text-decoration: line-through; text-decoration-color: var(--muted); }
