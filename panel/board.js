@@ -1,0 +1,375 @@
+import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/board-state.mjs'
+
+{
+  const POLL_MS = 30000
+  const NARROW_PX = 560
+  const STATUS_LABEL = { working: 'Working', permission: 'Needs you', done: 'Agent done', active: 'Terminal open', inactive: 'Idle', none: 'Idle' }
+  const DOTS = { todo: '#8b8b94', 'in-progress': '#f5b83d', 'in-review': '#8fb4ff', testing: '#c08bff', done: '#4ade9b' }
+
+  const $ = (id) => document.getElementById(id)
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag)
+    if (cls) e.className = cls
+    if (text != null) e.textContent = text
+    return e
+  }
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k) } catch { return null } },
+    set: (k, v) => { try { localStorage.setItem(k, v) } catch {} }
+  }
+
+  let data = { boards: [], tasks: [], workspaces: [] }
+  let boardId = store.get('board')
+  let narrow = false
+  let editing = null
+  const openLanes = new Map()
+
+  const request = (name, input) => orca.plugin.request(name, input ?? {}, { timeoutMs: 15000 })
+
+  function showError(error) {
+    const m = $('msg')
+    m.textContent = error ? `${error.message || 'Something went wrong'}${error.code ? ` (${error.code})` : ''}` : ''
+    m.hidden = !error
+  }
+
+  async function act(name, input) {
+    try {
+      await request(name, input)
+      showError(null)
+    } catch (error) {
+      showError(error)
+    }
+  }
+
+  async function load() {
+    try {
+      data = await request('board.snapshot')
+      if (!data.boards.some((b) => b.id === boardId)) boardId = data.boards[0]?.id
+      showError(null)
+      render()
+    } catch (error) {
+      $('summary').textContent = 'Could not load workspaces'
+      showError(error)
+    }
+  }
+
+  const board = () => data.boards.find((b) => b.id === boardId)
+
+  const taskColumn = (b, t) => (b.columns.some((c) => c.id === t.col) ? t.col : b.columns[0].id)
+
+  function ago(ms) {
+    if (!ms) return ''
+    const min = Math.round((Date.now() - ms) / 60000)
+    if (min < 1) return 'now'
+    if (min < 60) return `${min}m ago`
+    const h = Math.round(min / 60)
+    return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`
+  }
+
+  function visibleCards(b) {
+    const q = $('search').value.trim().toLowerCase()
+    const project = $('project').value
+    const ws = data.workspaces.filter((w) => belongsTo(b, w))
+      .filter((w) => !project || w.project === project)
+      .filter((w) => !q || `${w.name} ${w.branch ?? ''} ${w.project ?? ''}`.toLowerCase().includes(q))
+    const tasks = data.tasks.filter((t) => t.boardId === b.id)
+      .filter((t) => !project && (!q || t.title.toLowerCase().includes(q)))
+    return { ws, tasks }
+  }
+
+  function renderTabs() {
+    const nav = $('tabs')
+    nav.textContent = ''
+    for (const b of data.boards) {
+      const mine = data.workspaces.filter((w) => belongsTo(b, w))
+      const tab = el('button')
+      tab.type = 'button'
+      if (b.id === boardId) tab.setAttribute('aria-current', 'page')
+      tab.append(el('span', null, b.name), el('span', 'n', String(mine.length)))
+      if (mine.some((w) => w.status?.state === 'permission')) {
+        const dot = el('span', 'alert')
+        dot.setAttribute('aria-label', 'An agent needs you')
+        tab.append(dot)
+      }
+      tab.onclick = () => { boardId = b.id; store.set('board', b.id); render() }
+      nav.append(tab)
+    }
+    const add = el('button', 'new', '+ New board')
+    add.type = 'button'
+    add.onclick = () => openDialog(null)
+    nav.append(add)
+  }
+
+  function renderHeader(b) {
+    $('boardName').textContent = b.name
+    const mine = data.workspaces.filter((w) => belongsTo(b, w))
+    const working = mine.filter((w) => w.status?.state === 'working').length
+    const needs = mine.filter((w) => w.status?.state === 'permission').length
+    $('summary').textContent = `${mine.length} ${mine.length === 1 ? 'workspace' : 'workspaces'} · ${working} working · ${needs} ${needs === 1 ? 'needs' : 'need'} you` + (data.truncated ? ' · list cut short' : '')
+    const sel = $('project')
+    const cur = sel.value
+    const projects = [...new Set(mine.map((w) => w.project).filter(Boolean))].sort()
+    sel.textContent = ''
+    sel.append(new Option('All projects', ''))
+    projects.forEach((p) => sel.append(new Option(p, p)))
+    sel.value = projects.includes(cur) ? cur : ''
+  }
+
+  function moveButtons(b, colIndex, cardId, kind) {
+    const wrap = el('div', 'acts')
+    const mk = (label, aria, delta) => {
+      const btn = el('button', null, label)
+      btn.type = 'button'
+      btn.setAttribute('aria-label', aria)
+      btn.disabled = !b.columns[colIndex + delta]
+      btn.onclick = (e) => { e.stopPropagation(); act('board.move', { boardId: b.id, cardId, kind, col: b.columns[colIndex + delta].id }) }
+      return btn
+    }
+    wrap.append(mk('‹', 'Move to previous column', -1), mk('›', 'Move to next column', 1))
+    return wrap
+  }
+
+  function wsCard(b, ws, colIndex) {
+    const card = el('article', 'card')
+    card.draggable = true
+    card.tabIndex = 0
+    card.dataset.id = ws.id
+    card.dataset.kind = 'ws'
+    const top = el('div', 'top')
+    top.append(el('span', 'name', ws.name))
+    if (ws.status?.unread) {
+      const u = el('span', 'unread')
+      u.setAttribute('aria-label', 'New output')
+      top.append(u)
+    }
+    const meta = el('div', 'meta', [ws.project, ws.branch].filter(Boolean).join(' · '))
+    const row = el('div', 'row')
+    const state = ws.status?.state ?? 'none'
+    row.append(el('span', `chip ${state}`, STATUS_LABEL[state] ?? 'Idle'))
+    if (ws.hostId && ws.hostId !== 'local') row.append(el('span', 'tag', ws.hostId.replace(/^ssh:/, 'SSH · ').replace(/^runtime:/, 'Remote · ')))
+    row.append(el('span', 'when', ago(ws.status?.lastActivityAt)))
+    const acts = moveButtons(b, colIndex, ws.id, 'ws')
+    const manual = data.boards.filter((x) => x.source.kind === 'manual' && x.id !== b.id)
+    if (manual.length) {
+      const pick = el('select')
+      pick.setAttribute('aria-label', 'Add to a board')
+      pick.append(new Option('Add to…', ''))
+      manual.forEach((m) => pick.append(new Option(`${m.pinned.includes(ws.id) ? '✓ ' : ''}${m.name}`, m.id)))
+      pick.onclick = (e) => e.stopPropagation()
+      pick.onchange = () => {
+        const m = manual.find((x) => x.id === pick.value)
+        if (m) act('board.pin', { boardId: m.id, workspaceId: ws.id, pinned: !m.pinned.includes(ws.id) })
+      }
+      acts.append(pick)
+    }
+    if (b.source.kind === 'manual') {
+      const rm = el('button', null, 'Remove')
+      rm.type = 'button'
+      rm.onclick = (e) => { e.stopPropagation(); act('board.pin', { boardId: b.id, workspaceId: ws.id, pinned: false }) }
+      acts.append(rm)
+    }
+    const open = el('button', 'open primary', 'Open')
+    open.type = 'button'
+    open.onclick = (e) => { e.stopPropagation(); act('workspace.open', { workspaceId: ws.id }) }
+    acts.append(open)
+    card.append(top, meta, row, acts)
+    card.ondblclick = () => act('workspace.open', { workspaceId: ws.id })
+    card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) act('workspace.open', { workspaceId: ws.id }) }
+    return card
+  }
+
+  function taskCard(b, t, colIndex) {
+    const card = el('article', 'card')
+    card.draggable = true
+    card.tabIndex = 0
+    card.dataset.id = t.id
+    card.dataset.kind = 'task'
+    const top = el('div', 'top')
+    top.append(el('span', 'tag task', 'Task'), el('span', 'name', t.title))
+    const row = el('div', 'row')
+    row.append(el('span', 'chip none', 'No workspace yet'), el('span', 'when', ago(t.createdAt)))
+    const acts = moveButtons(b, colIndex, t.id, 'task')
+    const del = el('button', 'open', 'Delete')
+    del.type = 'button'
+    del.onclick = (e) => { e.stopPropagation(); act('task.delete', { taskId: t.id }) }
+    acts.append(del)
+    card.append(top, row, acts)
+    return card
+  }
+
+  function renderColumns(b) {
+    const host = $('board')
+    host.textContent = ''
+    host.classList.toggle('narrow', narrow)
+    const { ws, tasks } = visibleCards(b)
+    b.columns.forEach((col, i) => {
+      const cards = [
+        ...tasks.filter((t) => taskColumn(b, t) === col.id).map((t) => taskCard(b, t, i)),
+        ...ws.filter((w) => columnFor(b, w) === col.id)
+          .sort((x, y) => (y.status?.lastActivityAt ?? 0) - (x.status?.lastActivityAt ?? 0))
+          .map((w) => wsCard(b, w, i))
+      ]
+      const box = el(narrow ? 'details' : 'section', 'column')
+      const head = el(narrow ? 'summary' : 'div', 'head')
+      const dot = el('span', 'dot')
+      dot.style.background = DOTS[col.id] ?? '#8b8b94'
+      const n = el('span', 'n', col.limit ? `${cards.length} / ${col.limit}` : String(cards.length))
+      if (col.limit && cards.length > col.limit) n.classList.add('over')
+      head.append(dot, el('span', null, col.name), n)
+      box.append(head)
+      if (narrow) {
+        const key = `${b.id}:${col.id}`
+        box.open = openLanes.get(key) ?? (cards.length > 0 && col.id !== 'done')
+        box.ontoggle = () => openLanes.set(key, box.open)
+      }
+      const list = el('div', 'list')
+      if (cards.length) list.append(...cards)
+      else list.append(el('div', 'empty', 'Drop cards here'))
+      box.append(list)
+      box.dataset.col = col.id
+      box.setAttribute('aria-label', col.name)
+      host.append(box)
+    })
+  }
+
+  function render() {
+    renderTabs()
+    const b = board()
+    if (!b) return
+    renderHeader(b)
+    renderColumns(b)
+  }
+
+  // Drag and drop between columns.
+  let dragged = null
+  $('board').addEventListener('dragstart', (e) => {
+    const card = e.target.closest?.('.card')
+    if (!card) return
+    dragged = { cardId: card.dataset.id, kind: card.dataset.kind }
+    card.classList.add('dragging')
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', card.dataset.id)
+  })
+  $('board').addEventListener('dragend', (e) => {
+    e.target.closest?.('.card')?.classList.remove('dragging')
+    document.querySelectorAll('.over-target').forEach((c) => c.classList.remove('over-target'))
+    dragged = null
+  })
+  $('board').addEventListener('dragover', (e) => {
+    const col = e.target.closest?.('.column')
+    if (!col || !dragged) return
+    e.preventDefault()
+    document.querySelectorAll('.over-target').forEach((c) => c !== col && c.classList.remove('over-target'))
+    col.classList.add('over-target')
+  })
+  $('board').addEventListener('drop', (e) => {
+    const col = e.target.closest?.('.column')
+    if (!col || !dragged) return
+    e.preventDefault()
+    act('board.move', { boardId, ...dragged, col: col.dataset.col })
+  })
+
+  // New and edit board dialog.
+  function columnsToText(cols) {
+    return cols.map((c) => (c.limit ? `${c.name} | ${c.limit}` : c.name)).join('\n')
+  }
+  function textToColumns(text, old) {
+    return text.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const [rawName, rawLimit] = line.split('|').map((s) => s.trim())
+      const match = old.find((c) => c.name.toLowerCase() === rawName.toLowerCase())
+      const limit = Number.parseInt(rawLimit, 10)
+      return { id: match?.id, name: rawName, ...(limit > 0 ? { limit } : {}) }
+    })
+  }
+
+  function openDialog(b) {
+    editing = b
+    $('dlgTitle').textContent = b ? 'Board settings' : 'New board'
+    $('fName').value = b?.name ?? ''
+    const kind = b?.source.kind ?? 'prefix'
+    document.querySelectorAll('input[name=src]').forEach((r) => { r.checked = r.value === kind })
+    $('fPrefix').value = b?.source.prefix ?? ''
+    const chosen = new Set(b?.source.projects ?? [])
+    const box = $('fProjects')
+    box.textContent = ''
+    const projects = [...new Set(data.workspaces.map((w) => w.project).filter(Boolean))].sort()
+    if (!projects.length) box.append(el('span', 'muted', 'No projects found'))
+    for (const p of projects) {
+      const l = el('label')
+      const c = el('input')
+      c.type = 'checkbox'
+      c.value = p
+      c.checked = chosen.has(p)
+      l.append(c, document.createTextNode(p))
+      box.append(l)
+    }
+    $('fColumns').value = columnsToText(b?.columns ?? FACTORY)
+    $('fAuto').checked = b?.autoReview ?? true
+    $('fDelete').hidden = !b || data.boards.length <= 1
+    $('dialog').hidden = false
+    $('fName').focus()
+  }
+  const closeDialog = () => { $('dialog').hidden = true; editing = null }
+
+  $('boardForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const kind = document.querySelector('input[name=src]:checked')?.value ?? 'all'
+    const input = {
+      name: $('fName').value,
+      source: {
+        kind,
+        prefix: $('fPrefix').value,
+        projects: [...$('fProjects').querySelectorAll('input:checked')].map((c) => c.value)
+      },
+      columns: textToColumns($('fColumns').value, editing?.columns ?? FACTORY),
+      autoReview: $('fAuto').checked
+    }
+    try {
+      const res = await request('board.save', { board: input, boardId: editing?.id })
+      boardId = res.boardId
+      store.set('board', boardId)
+      closeDialog()
+      await load()
+    } catch (error) {
+      showError(error)
+    }
+  })
+  $('fCancel').onclick = closeDialog
+  $('fDelete').onclick = async () => {
+    if (!editing) return
+    const id = editing.id
+    closeDialog()
+    await act('board.delete', { boardId: id })
+  }
+  $('dialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog() })
+  $('editBoard').onclick = () => { const b = board(); if (b) openDialog(b) }
+
+  // Add a task card: a small inline prompt in the first column.
+  $('addTask').onclick = () => {
+    const b = board()
+    const first = $('board').querySelector('.column .list')
+    if (!b || !first) return
+    const input = el('input')
+    input.placeholder = 'Task title, then Enter'
+    input.setAttribute('aria-label', 'New task title')
+    input.maxLength = 200
+    first.prepend(input)
+    input.focus()
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter' && input.value.trim()) act('task.add', { boardId: b.id, title: input.value })
+      if (e.key === 'Escape') input.remove()
+    }
+  }
+
+  $('search').addEventListener('input', () => { const b = board(); if (b) renderColumns(b) })
+  $('project').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
+
+  // A media query, not a ResizeObserver: redrawing never feeds back into it.
+  const narrowQuery = matchMedia(`(max-width: ${NARROW_PX - 1}px)`)
+  narrow = narrowQuery.matches
+  narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
+
+  orca.plugin.on('board.changed', () => { if ($('dialog').hidden) load() })
+  setInterval(() => { if ($('dialog').hidden && !dragged) load() }, POLL_MS)
+  load()
+}

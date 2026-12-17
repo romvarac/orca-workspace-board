@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workspace Board</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<nav id="tabs" aria-label="Boards"></nav>
+<header>
+  <div class="title">
+    <h1 id="boardName">Board</h1>
+    <span id="summary" class="muted">Loading workspaces…</span>
+  </div>
+  <div class="tools">
+    <input id="search" type="search" placeholder="Search workspaces" aria-label="Search workspaces">
+    <select id="project" aria-label="Project"><option value="">All projects</option></select>
+    <button id="addTask" class="primary" type="button">Add task</button>
+    <button id="editBoard" type="button" aria-label="Board settings" title="Board settings">⋯</button>
+  </div>
+</header>
+<p id="msg" role="status" hidden></p>
+<main id="board" aria-label="Board columns"></main>
+
+<div id="dialog" class="overlay" hidden>
+  <form id="boardForm" class="dialog" role="dialog" aria-labelledby="dlgTitle">
+    <h2 id="dlgTitle">New board</h2>
+    <label for="fName">Name</label>
+    <input id="fName" maxlength="60" required>
+    <fieldset>
+      <legend>Which workspaces show up</legend>
+      <label class="opt"><input type="radio" name="src" value="prefix"> Branch starts with
+        <input id="fPrefix" placeholder="feat/" maxlength="100"></label>
+      <label class="opt"><input type="radio" name="src" value="projects"> Projects
+        <span id="fProjects" class="chips"></span></label>
+      <label class="opt"><input type="radio" name="src" value="manual"> Picked by hand
+        <span class="muted">add cards from the All workspaces board</span></label>
+      <label class="opt"><input type="radio" name="src" value="all"> All workspaces</label>
+    </fieldset>
+    <label for="fColumns">Columns, one per line (add <code>| 3</code> for a limit)</label>
+    <textarea id="fColumns" rows="6"></textarea>
+    <label class="check"><input id="fAuto" type="checkbox" checked> Move a card from In progress to In review when its agent finishes</label>
+    <div class="actions">
+      <button id="fDelete" type="button" class="danger">Delete board</button>
+      <span class="spacer"></span>
+      <button id="fCancel" type="button">Cancel</button>
+      <button class="primary" type="submit">Save</button>
+    </div>
+  </form>
+</div>
+<script type="module" src="board.js"></script>
+</body>
+</html>
