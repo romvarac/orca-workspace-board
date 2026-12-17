@@ -11,10 +11,12 @@
   <div class="title">
     <h1 id="boardName">Board</h1>
     <span id="summary" class="muted">Loading workspaces…</span>
+    <span id="pilot" class="pilot" hidden></span>
   </div>
   <div class="tools">
     <input id="search" type="search" placeholder="Search workspaces" aria-label="Search workspaces">
     <select id="project" aria-label="Project"><option value="">All projects</option></select>
+    <button id="standup" type="button">Standup</button>
     <button id="addTask" class="primary" type="button">Add task</button>
     <button id="editBoard" type="button" aria-label="Board settings" title="Board settings">⋯</button>
   </div>
@@ -42,6 +44,32 @@
     <label class="check"><input id="fStart" type="checkbox" checked> Move a card from the first column to In progress when its agent starts</label>
     <label class="check"><input id="fAuto" type="checkbox" checked> Move a card from In progress to In review when its agent finishes</label>
     <label class="check"><input id="fDone" type="checkbox" checked> Keep a record in Done when a workspace is removed (for 30 days)</label>
+    <fieldset>
+      <legend>Start defaults</legend>
+      <label for="fProject">Project</label>
+      <select id="fProject"><option value="">Ask each time</option></select>
+      <label for="fAgent">Agent</label>
+      <select id="fAgent">
+        <option value="">Ask each time</option>
+        <option value="claude">Claude Code</option>
+        <option value="codex">Codex</option>
+        <option value="cursor">Cursor CLI</option>
+        <option value="opencode">OpenCode</option>
+        <option value="copilot">GitHub Copilot CLI</option>
+        <option value="amp">Amp</option>
+        <option value="goose">Goose</option>
+      </select>
+      <label class="check"><input id="fOpen" type="checkbox"> Open the workspace when a task starts</label>
+    </fieldset>
+    <fieldset>
+      <legend>Autopilot</legend>
+      <label class="check"><input id="fAutopilot" type="checkbox"> Start the next ready task by itself when In progress has room</label>
+      <label for="fCap">At most this many starts a day</label>
+      <input id="fCap" type="number" min="1" max="20" value="5">
+      <p class="muted">Needs a default project and agent above, and a limit on In progress (such as
+        <code>In progress | 3</code>). It takes tasks from the first column, oldest first, only when ready.
+        Each start creates a workspace and runs an agent on your subscription.</p>
+    </fieldset>
     <label class="check"><input id="fReady" type="checkbox" checked> Only start tasks that have a description and acceptance criteria</label>
     <label for="fTemplate">Prompt template for Start (uses {title}, {description}, {criteria}, {checklist})</label>
     <textarea id="fTemplate" rows="8"></textarea>
@@ -171,6 +199,26 @@
       <h3 id="cHistoryTitle">History</h3>
       <ol id="cHistory" class="history"></ol>
     </section>
+  </div>
+</div>
+<div id="standupDialog" class="overlay" hidden>
+  <div class="dialog" role="dialog" aria-labelledby="suTitle">
+    <div class="drawer-head">
+      <h2 id="suTitle">Standup summary</h2>
+      <button id="suClose" type="button" aria-label="Close">✕</button>
+    </div>
+    <label for="suPeriod">Period</label>
+    <select id="suPeriod">
+      <option value="24">Last 24 hours</option>
+      <option value="72">Last 3 days (after a weekend)</option>
+      <option value="168">Last 7 days</option>
+    </select>
+    <textarea id="suText" rows="16" readonly aria-label="Standup text"></textarea>
+    <div class="actions">
+      <span id="suCopied" class="muted" role="status"></span>
+      <span class="spacer"></span>
+      <button id="suCopy" class="primary" type="button">Copy</button>
+    </div>
   </div>
 </div>
 <script type="module" src="board.js"></script>

@@ -375,7 +375,7 @@ test('moving a card records when and why', () => {
   const board = state.boards[0]
   assert.equal(moveCard(state, board, 'a', 'in-review', 'agent finished', 100), true)
   assert.equal(board.placedAt.a, 100)
-  assert.deepEqual(state.activity.a, [{ at: 100, text: 'Moved to In review (agent finished)' }])
+  assert.deepEqual(state.activity.a, [{ at: 100, text: 'Moved to In review (agent finished)', kind: 'moved', col: 'in-review' }])
   assert.equal(moveCard(state, board, 'a', 'in-review', 'again', 200), false)
   assert.equal(state.activity.a.length, 1)
 })
@@ -407,4 +407,95 @@ test('agent and review changes become history lines', () => {
   assert.deepEqual(activityChanges({}, now), [])
   const merged = { a: { state: 'done', prNumber: 4, label: 'Approved', ciFailing: false, merged: false } }
   assert.deepEqual(activityChanges(merged, [wsPr('a', 'done', { kind: 'PR', number: 4, checks: 'none', label: 'Merged', state: 'MERGED' })]).map((c) => c.text), ['PR #4 merged'])
+})
+
+import { RETRY_AFTER_MS, autopilotStatus, countStart, localDay } from '../worker/autopilot.mjs'
+
+const NOON = new Date(2026, 11, 18, 12, 0).getTime()
+const pilotState = (boardExtra = {}, tasks = []) => normalizeState({
+  boards: [{ id: 'b', name: 'B', autopilot: true, defaultProjectId: 'p1', defaultAgent: 'claude', autopilotCap: 2, ...boardExtra }],
+  tasks: tasks.map((t, i) => ({ boardId: 'b', createdAt: i + 1, description: 'd', criteria: 'c', ...t }))
+})
+
+test('Autopilot starts the oldest ready task when In progress has room', () => {
+  const state = pilotState({}, [{ id: 't1', title: 'Old', description: '' }, { id: 't2', title: 'Ready' }, { id: 't3', title: 'Newer' }])
+  const status = autopilotStatus(state, state.boards[0], [], NOON)
+  assert.equal(status.state, 'start')
+  assert.equal(status.taskId, 't2')
+})
+
+test('Autopilot stays off, or says what is missing', () => {
+  const off = pilotState({ autopilot: false })
+  assert.equal(autopilotStatus(off, off.boards[0], [], NOON).state, 'off')
+  const noAgent = pilotState({ defaultAgent: '' })
+  assert.match(autopilotStatus(noAgent, noAgent.boards[0], [], NOON).reason, /default project and agent/)
+  const noLimit = pilotState({ columns: [{ id: 'todo', name: 'Todo' }, { id: 'in-progress', name: 'In progress' }] })
+  assert.match(autopilotStatus(noLimit, noLimit.boards[0], [], NOON).reason, /limit on In progress/)
+})
+
+test('Autopilot waits while In progress is full, counting workspaces and tasks', () => {
+  const state = pilotState({}, [{ id: 't1', title: 'Next' }, { id: 't2', title: 'Busy', col: 'in-progress' }])
+  const board = state.boards[0]
+  const working = [ws('a', 'working'), ws('b', 'permission')]
+  assert.equal(autopilotStatus(state, board, working, NOON).state, 'full')
+  assert.equal(autopilotStatus(state, board, [ws('a', 'working')], NOON).state, 'start')
+})
+
+test('Autopilot stops at the daily cap and starts again the next day', () => {
+  const state = pilotState({}, [{ id: 't1', title: 'Next' }])
+  const board = state.boards[0]
+  countStart(board, NOON)
+  countStart(board, NOON)
+  assert.equal(board.autopilotCount, 2)
+  assert.equal(autopilotStatus(state, board, [], NOON).state, 'capped')
+  const tomorrow = NOON + 86400000
+  assert.equal(autopilotStatus(state, board, [], tomorrow).state, 'start')
+  countStart(board, tomorrow)
+  assert.equal(board.autopilotDay, localDay(tomorrow))
+  assert.equal(board.autopilotCount, 1)
+})
+
+test('Autopilot skips a task that just failed to start, then tries it again later', () => {
+  const state = pilotState({}, [{ id: 't1', title: 'Broken', autopilotSkipUntil: NOON + RETRY_AFTER_MS }])
+  assert.equal(autopilotStatus(state, state.boards[0], [], NOON).state, 'idle')
+  assert.equal(autopilotStatus(state, state.boards[0], [], NOON + RETRY_AFTER_MS + 1).state, 'start')
+})
+
+import { buildStandup } from '../worker/standup.mjs'
+
+test('the standup groups the last day by what happened', () => {
+  const now = NOON
+  const hour = 3600000
+  const state = normalizeState({
+    boards: [{ id: 'b', name: 'Team' }],
+    tasks: [{ id: 't1', boardId: 'b', title: 'Plan login', col: 'todo' }],
+    done: [{ id: 'd1', boardId: 'b', workspaceId: 'gone', name: 'old-fix', project: 'api', removedAt: now - 2 * hour }]
+  })
+  const board = state.boards[0]
+  moveCard(state, board, 'a', 'done', 'PR #4 merged', now - 3 * hour)
+  moveCard(state, board, 'b', 'in-review', 'agent finished', now - 5 * hour)
+  addEntry(state, 'c', 'Agent started working', now - hour, 'agent-working')
+  addEntry(state, 'd', 'Agent started working', now - 30 * hour, 'agent-working')
+  board.placedAt.e = now - 4 * 86400000
+  board.place.e = 'testing'
+  const live = [
+    { ...ws('a', 'done'), name: 'login', project: 'web' },
+    { ...ws('b', 'done'), name: 'search' },
+    { ...ws('c', 'working'), name: 'cache' },
+    { ...ws('d', 'inactive'), name: 'quiet' },
+    { ...ws('e', 'permission'), name: 'export', pr: { checks: 'failing', label: 'Open' } }
+  ]
+  assert.equal(buildStandup(state, board, live, 24, now), [
+    'Standup: Team (last 24 hours)',
+    'Done\n- login (web): Moved to Done (PR #4 merged)\n- old-fix (api): workspace removed',
+    'In review\n- search (my-service): Moved to In review (agent finished)',
+    'Started\n- cache (my-service): Agent started working',
+    'Needs attention now\n- export (my-service): agent needs you, CI failing',
+    'Stuck\n- export (my-service): Testing for 4 days'
+  ].join('\n\n'))
+})
+
+test('a quiet standup says so', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  assert.equal(buildStandup(state, state.boards[0], [], 72, NOON), 'Standup: Team (last 3 days)\n\nNothing moved, and nothing needs attention.')
 })

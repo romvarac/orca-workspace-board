@@ -27,6 +27,14 @@ Jira-style boards of your Orca workspaces.
   the latest output of its terminals, its pull or merge request, and its history.
 - **Reply from the board**: when an agent needs you, **Reply** on the card opens the drawer at a box
   that types your answer into that workspace's terminal, as if you typed it there.
+- **Board defaults**: a default project, agent and open-workspace choice per board, so **Start**
+  is one click.
+- **Autopilot** (off by default, per board): when In progress has room under its limit, the board
+  starts the next ready task from the first column with the board's defaults, at most a set number
+  a day (5 by default). The board header shows what it is doing, such as `Autopilot waiting: In
+  progress is full (3/3) · 2/5 today`. A task that fails to start is skipped for an hour.
+- **Standup**: one button gives a short summary of the last 24 hours, 3 days or 7 days: done, in
+  review, started, what needs attention now, and what is stuck. Copy it into Slack or a meeting.
 - **History and time in column**: each card records what happened (moves and why, agent started,
   needs you, finished, PR opened, CI failing, merged, your replies). Cards show how long they have
   sat in their column; middle columns turn amber after a day and red after three.
@@ -42,10 +50,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.8.0
+   https://github.com/romvarac/orca-workspace-board#v0.9.0
    ```
 
-3. Select **Continue**, check that the version is `0.8.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.9.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -53,7 +61,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.8.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.9.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -69,6 +77,10 @@ From the command line instead (Orca must be running):
 - Open **Details** on a task card to add a description, acceptance criteria and a checklist.
   **⋯** sets the board's prompt template (`{title}`, `{description}`, `{criteria}`,
   `{checklist}`) and whether tasks must be ready before **Start**.
+- **⋯ → Start defaults** sets the project and agent **Start** uses. **⋯ → Autopilot** turns on
+  automatic starts; it needs those defaults and a limit on In progress. Every Autopilot start
+  creates a workspace and runs an agent on your subscription, so set the daily cap to what you
+  are happy to spend.
 - Notifications are switched in **Settings → Plugins → Workspace Board**.
 - Start an agent in a workspace and its card moves to **In progress**. When the agent finishes,
   the card moves to **In review** (turn this off per board under **⋯**).
@@ -191,6 +203,10 @@ and agent status, opens workspaces, creates workspaces and starts agents when yo
 drawer, types into a terminal only when you press **Send** in the drawer, and stores its boards,
 settings and card history in the plugin's own storage.
 
+**Autopilot** creates workspaces and starts agents without a click, but only on boards where you
+turned it on, only for tasks that pass the board's ready check, never more than the In progress
+limit at once, and never more than the daily cap.
+
 **Reply** types exactly the one line you wrote, into a terminal of that card's workspace (the
 plugin checks it belongs there), and only when you press **Send**. Control keys such as Escape are
 dropped, not sent. Each reply is recorded in the card's history.
@@ -229,4 +245,6 @@ node --test test/board-state.test.mjs
 - `worker/fix-prompt.mjs`: the fenced, cleaned **Fix it** prompt
 - `worker/pr-status.mjs`, `mr-status.mjs`, `review-status.mjs`, `cli.mjs`: pull and merge request status
 - `worker/activity.mjs`: card history and what goes into it
+- `worker/autopilot.mjs`: when Autopilot may start a task, and which one
+- `worker/standup.mjs`: the standup summary
 - `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`, `card-drawer.js`: the board

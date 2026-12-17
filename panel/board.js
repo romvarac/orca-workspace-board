@@ -112,6 +112,14 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
 
   function renderHeader(b) {
     $('boardName').textContent = b.name
+    const pilot = data.autopilot?.[b.id]
+    const badge = $('pilot')
+    badge.hidden = !pilot || pilot.mode === 'off'
+    if (pilot && pilot.mode !== 'off') {
+      badge.textContent = `${pilot.reason} · ${pilot.today}/${pilot.cap} today`
+      badge.className = `pilot ${pilot.mode}`
+      badge.title = 'Autopilot starts ready tasks from the first column. Change it in ⋯ Board settings.'
+    }
     const mine = data.workspaces.filter((w) => belongsTo(b, w))
     const working = mine.filter((w) => w.status?.state === 'working').length
     const needs = mine.filter((w) => w.status?.state === 'permission').length
@@ -405,6 +413,23 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     })
   }
 
+  // Fills a project picker from Orca's Git projects, keeping `chosen` even before the list loads.
+  async function fillProjectChoice(sel, chosen, emptyLabel) {
+    sel.textContent = ''
+    sel.append(new Option(emptyLabel, ''))
+    if (chosen) sel.append(new Option('Loading…', chosen))
+    sel.value = chosen
+    try {
+      const { projects } = await request('projects.list')
+      sel.textContent = ''
+      sel.append(new Option(emptyLabel, ''))
+      for (const p of projects) sel.append(new Option(p.hostId && p.hostId !== 'local' ? `${p.name} (${p.hostId})` : p.name, p.id))
+      sel.value = projects.some((p) => p.id === chosen) ? chosen : ''
+    } catch (error) {
+      showError(error)
+    }
+  }
+
   function openDialog(b) {
     editing = b
     $('dlgTitle').textContent = b ? 'Board settings' : 'New board'
@@ -432,6 +457,11 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     $('fDone').checked = b?.autoDone ?? true
     $('fMerged').checked = b?.autoMerged ?? true
     $('fReady').checked = b?.requireReady ?? true
+    $('fAgent').value = b?.defaultAgent ?? ''
+    $('fOpen').checked = b?.defaultOpen ?? false
+    $('fAutopilot').checked = b?.autopilot ?? false
+    $('fCap').value = String(b?.autopilotCap ?? 5)
+    fillProjectChoice($('fProject'), b?.defaultProjectId ?? '', 'Ask each time')
     $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
     $('fDelete').hidden = !b || data.boards.length <= 1
     $('dialog').hidden = false
@@ -455,6 +485,11 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
       autoDone: $('fDone').checked,
       autoMerged: $('fMerged').checked,
       requireReady: $('fReady').checked,
+      defaultProjectId: $('fProject').value,
+      defaultAgent: $('fAgent').value,
+      defaultOpen: $('fOpen').checked,
+      autopilot: $('fAutopilot').checked,
+      autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
       promptTemplate: $('fTemplate').value
     }
     try {
@@ -576,8 +611,9 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     $('sNotReady').hidden = !blocked
     $('sNotReady').textContent = blocked ? `Not ready: add ${missing.join(' and ')} in Details first.` : ''
     $('sGo').disabled = blocked
-    const agent = store.get('startAgent')
+    const agent = b.defaultAgent || store.get('startAgent')
     if (agent) $('sAgent').value = agent
+    $('sOpen').checked = b.defaultOpen === true
     const sel = $('sProject')
     sel.textContent = ''
     sel.append(new Option('Loading projects…', ''))
@@ -588,8 +624,8 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
       sel.textContent = ''
       if (!projects.length) sel.append(new Option('No Git projects in Orca yet', ''))
       for (const p of projects) sel.append(new Option(p.hostId && p.hostId !== 'local' ? `${p.name} (${p.hostId})` : p.name, p.id))
-      const last = store.get('startProject')
-      if (projects.some((p) => p.id === last)) sel.value = last
+      const preferred = b.defaultProjectId || store.get('startProject')
+      if (projects.some((p) => p.id === preferred)) sel.value = preferred
     } catch (error) {
       sel.textContent = ''
       sel.append(new Option('Could not load projects', ''))
@@ -627,6 +663,39 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     }
   })
 
+  // Standup summary: built by the worker from card history, copied as plain text.
+  async function loadStandup() {
+    const b = board()
+    if (!b) return
+    $('suText').value = 'Building…'
+    $('suCopied').textContent = ''
+    try {
+      const { text } = await request('board.standup', { boardId: b.id, hours: Number($('suPeriod').value) })
+      $('suText').value = text
+    } catch (error) {
+      $('suText').value = ''
+      showError(error)
+    }
+  }
+  $('standup').onclick = () => { $('standupDialog').hidden = false; void loadStandup(); $('suPeriod').focus() }
+  $('suPeriod').onchange = () => { void loadStandup() }
+  $('suClose').onclick = () => { $('standupDialog').hidden = true }
+  $('standupDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('standupDialog').hidden = true })
+  $('suCopy').onclick = async () => {
+    const text = $('suText')
+    text.focus()
+    text.select()
+    // The panel frame may refuse the clipboard API; selecting first lets Cmd/Ctrl+C work anyway.
+    let copied = false
+    try {
+      await navigator.clipboard.writeText(text.value)
+      copied = true
+    } catch {
+      try { copied = document.execCommand('copy') } catch {}
+    }
+    $('suCopied').textContent = copied ? 'Copied.' : 'Selected: press Cmd+C (Ctrl+C) to copy.'
+  }
+
   // Add a task card: a small inline prompt in the first column.
   $('addTask').onclick = () => {
     const b = board()
@@ -652,7 +721,7 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
   narrow = narrowQuery.matches
   narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
 
-  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
+  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && $('standupDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
   orca.plugin.on('board.changed', reload)
 
   // In a tab the page is a custom editor for an .orcaboard file. The file only opens the board

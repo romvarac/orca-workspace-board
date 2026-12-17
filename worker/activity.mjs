@@ -14,19 +14,33 @@ export function cleanActivity(raw) {
     if (!Array.isArray(entries)) continue
     const clean = entries
       .filter((e) => e && typeof e.text === 'string' && Number.isFinite(e.at))
-      .map((e) => ({ at: e.at, text: e.text.slice(0, TEXT_MAX) }))
+      .map((e) => ({
+        at: e.at,
+        text: e.text.slice(0, TEXT_MAX),
+        ...(typeof e.kind === 'string' && e.kind ? { kind: e.kind.slice(0, 30) } : {}),
+        ...(typeof e.col === 'string' && e.col ? { col: e.col.slice(0, 60) } : {})
+      }))
       .slice(-PER_CARD)
     if (clean.length) out[id] = clean
   }
   return out
 }
 
-/** Adds one entry to a card's history, keeping the newest PER_CARD and the MAX_CARDS busiest cards. */
-export function addEntry(state, cardId, text, at = Date.now()) {
+/**
+ * Adds one entry to a card's history, keeping the newest PER_CARD and the MAX_CARDS busiest cards.
+ * `kind` says what happened (moved, started, merged, needs-you…) so summaries need not parse text;
+ * `col` is the column a move went to.
+ */
+export function addEntry(state, cardId, text, at = Date.now(), kind = '', col = '') {
   if (!cardId || !text) return
   state.activity ??= {}
   const list = (state.activity[cardId] ??= [])
-  list.push({ at, text: String(text).replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX) })
+  list.push({
+    at,
+    text: String(text).replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX),
+    ...(kind ? { kind } : {}),
+    ...(col ? { col } : {})
+  })
   if (list.length > PER_CARD) list.splice(0, list.length - PER_CARD)
   const ids = Object.keys(state.activity)
   if (ids.length > MAX_CARDS) {
@@ -61,19 +75,19 @@ export function activityChanges(previous, workspaces) {
     if (!was) continue
     const state = ws.status?.state
     if (state !== was.state) {
-      if (state === 'working') changes.push({ id: ws.id, text: 'Agent started working' })
-      else if (state === 'permission') changes.push({ id: ws.id, text: 'Agent needs you' })
-      else if (state === 'done' && (was.state === 'working' || was.state === 'permission')) changes.push({ id: ws.id, text: 'Agent finished' })
+      if (state === 'working') changes.push({ id: ws.id, kind: 'agent-working', text: 'Agent started working' })
+      else if (state === 'permission') changes.push({ id: ws.id, kind: 'needs-you', text: 'Agent needs you' })
+      else if (state === 'done' && (was.state === 'working' || was.state === 'permission')) changes.push({ id: ws.id, kind: 'agent-finished', text: 'Agent finished' })
     }
     const pr = ws.pr
     const name = pr ? `${pr.kind === 'MR' ? 'MR !' : 'PR #'}${pr.number}` : ''
-    if (pr && pr.number !== was.prNumber) changes.push({ id: ws.id, text: `${name} opened` })
-    if (pr?.checks === 'failing' && !was.ciFailing) changes.push({ id: ws.id, text: `${name}: CI failing` })
-    if (pr?.checks === 'passing' && was.ciFailing) changes.push({ id: ws.id, text: `${name}: CI passing again` })
+    if (pr && pr.number !== was.prNumber) changes.push({ id: ws.id, kind: 'pr-opened', text: `${name} opened` })
+    if (pr?.checks === 'failing' && !was.ciFailing) changes.push({ id: ws.id, kind: 'ci-failing', text: `${name}: CI failing` })
+    if (pr?.checks === 'passing' && was.ciFailing) changes.push({ id: ws.id, kind: 'ci-passing', text: `${name}: CI passing again` })
     if (pr && pr.label !== was.label && ['Approved', 'Changes requested', 'Ready to merge'].includes(pr.label)) {
-      changes.push({ id: ws.id, text: `${name}: ${pr.label.toLowerCase()}` })
+      changes.push({ id: ws.id, kind: 'review', text: `${name}: ${pr.label.toLowerCase()}` })
     }
-    if (pr?.state === 'MERGED' && !was.merged) changes.push({ id: ws.id, text: `${name} merged` })
+    if (pr?.state === 'MERGED' && !was.merged) changes.push({ id: ws.id, kind: 'merged', text: `${name} merged` })
   }
   return changes
 }

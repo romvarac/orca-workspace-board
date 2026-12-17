@@ -14,6 +14,10 @@ const SEEN_KEEP_MS = 7 * DAY_MS
 const NAME_MAX = 60
 const TITLE_MAX = 200
 
+/** Agents Start and Autopilot may launch: Orca's names for them. */
+export const START_AGENTS = ['claude', 'codex', 'cursor', 'opencode', 'copilot', 'amp', 'goose']
+export const AUTOPILOT_CAP_MAX = 20
+
 export const FACTORY_COLUMNS = [
   { id: 'todo', name: 'Todo' },
   { id: 'in-progress', name: 'In progress', limit: 3 },
@@ -86,6 +90,14 @@ export function makeBoard(input, existing) {
     autoMerged: input?.autoMerged !== false,
     requireReady: input?.requireReady !== false,
     promptTemplate: cleanTemplate(input?.promptTemplate),
+    // Start and Autopilot defaults: '' means none chosen.
+    defaultProjectId: cleanText(input?.defaultProjectId, 200),
+    defaultAgent: START_AGENTS.includes(input?.defaultAgent) ? input.defaultAgent : '',
+    defaultOpen: input?.defaultOpen === true,
+    autopilot: input?.autopilot === true,
+    autopilotCap: Number.isInteger(input?.autopilotCap) ? Math.min(Math.max(input.autopilotCap, 1), AUTOPILOT_CAP_MAX) : 5,
+    autopilotDay: existing?.autopilotDay ?? input?.autopilotDay ?? '',
+    autopilotCount: existing?.autopilotCount ?? input?.autopilotCount ?? 0,
     place: existing?.place ?? {},
     autoAt: existing?.autoAt ?? {},
     startAt: existing?.startAt ?? {},
@@ -118,6 +130,7 @@ export function normalizeState(raw) {
           col: typeof t.col === 'string' ? t.col : '',
           createdAt: Number(t.createdAt) || Date.now(),
           movedAt: Number(t.movedAt) || Number(t.createdAt) || Date.now(),
+          ...(Number(t.autopilotSkipUntil) > 0 ? { autopilotSkipUntil: Number(t.autopilotSkipUntil) } : {}),
           ...cleanTaskDetails(t)
         }))
         .slice(0, MAX_TASKS)
@@ -173,7 +186,7 @@ export function moveCard(state, board, cardId, col, why = '', now = Date.now()) 
   board.placedAt[cardId] = now
   const name = board.columns.find((c) => c.id === col)?.name ?? col
   const where = state.boards.length > 1 ? ` on ${board.name}` : ''
-  addEntry(state, cardId, `Moved to ${name}${where}${why ? ` (${why})` : ''}`, now)
+  addEntry(state, cardId, `Moved to ${name}${where}${why ? ` (${why})` : ''}`, now, 'moved', col)
   return true
 }
 

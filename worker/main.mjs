@@ -4,6 +4,7 @@ import {
   STORE_KEY,
   MAX_BOARDS,
   MAX_TASKS,
+  START_AGENTS as START_AGENT_LIST,
   applyAgentStarts,
   applyAutoReview,
   applyMerged,
@@ -16,13 +17,16 @@ import {
   normalizeState,
   pruneDone,
   pruneGone,
-  rememberWorkspaces
+  rememberWorkspaces,
+  workspaceNameFor
 } from './board-state.mjs'
 import { canCheck, knownTool, providerOf, readReview } from './review-status.mjs'
 import { defaultPicks, readFeedback } from './feedback.mjs'
-import { cleanTaskDetails, readiness } from './task-details.mjs'
+import { cleanTaskDetails, fillPrompt, readiness } from './task-details.mjs'
 import { diffAlerts, statusBarFor, workspaceToOpen } from './alerts.mjs'
 import { activityChanges, addEntry, carryActivity, pruneActivity } from './activity.mjs'
+import { RETRY_AFTER_MS, autopilotStatus, countStart } from './autopilot.mjs'
+import { buildStandup } from './standup.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
@@ -30,7 +34,8 @@ const PR_CONCURRENCY = 3
 const PR_MAX_PER_ROUND = 60
 // The status bar keeps this worker running, so a light refresh keeps its counts current.
 const STATUS_REFRESH_MS = 60 * 1000
-const START_AGENTS = new Set(['claude', 'codex', 'cursor', 'opencode', 'copilot', 'amp', 'goose'])
+
+const START_AGENTS = new Set(START_AGENT_LIST)
 
 /** @type {import('orca/worker').Activate} */
 export default async function activate(orca) {
@@ -91,7 +96,12 @@ export default async function activate(orca) {
     const { lastSeen, activity, ...forPanel } = state
     const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
     void announce(withPr)
-    return { ...forPanel, workspaces: withPr, truncated, tools }
+    void runAutopilot(workspaces)
+    const autopilot = Object.fromEntries(state.boards.map((b) => {
+      const { state: mode, reason, today, cap } = autopilotStatus(state, b, workspaces)
+      return [b.id, { mode, reason, today, cap }]
+    }))
+    return { ...forPanel, workspaces: withPr, truncated, tools, autopilot }
   }
 
   // Desktop notifications for changes worth interrupting for, and the status bar counts.
@@ -109,7 +119,7 @@ export default async function activate(orca) {
       const { alerts, next } = diffAlerts(alertMemory, withPr, prefs)
       alertMemory = next
       if (changes.length) {
-        await withState((s) => { for (const c of changes) addEntry(s, c.id, c.text) })
+        await withState((s) => { for (const c of changes) addEntry(s, c.id, c.text, Date.now(), c.kind) })
       }
       for (const alert of alerts) await orca.host.call('notifications.show', alert)
       if (orca.host.has('statusBar.update')) {
@@ -207,7 +217,7 @@ export default async function activate(orca) {
         if (task && task.col !== col) {
           task.col = col
           task.movedAt = Date.now()
-          addEntry(state, task.id, `Moved to ${board.columns.find((c) => c.id === col)?.name ?? col}`)
+          addEntry(state, task.id, `Moved to ${board.columns.find((c) => c.id === col)?.name ?? col}`, Date.now(), 'moved', col)
         }
       } else if (typeof cardId === 'string') {
         moveCard(state, board, cardId, col)
@@ -259,7 +269,7 @@ export default async function activate(orca) {
       if (state.tasks.length >= MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
       const task = { id: newId('task'), boardId, title: clean, col: board.columns[0].id, createdAt: Date.now(), movedAt: Date.now() }
       state.tasks.push(task)
-      addEntry(state, task.id, 'Task created')
+      addEntry(state, task.id, 'Task created', Date.now(), 'created')
       return { ok: true }
     })
   )
@@ -278,7 +288,7 @@ export default async function activate(orca) {
       const cleanTitle = cleanTaskTitle(title)
       if (cleanTitle) task.title = cleanTitle
       Object.assign(task, cleanTaskDetails(details))
-      addEntry(state, task.id, 'Details edited')
+      addEntry(state, task.id, 'Details edited', Date.now(), 'edited')
       return { ok: true }
     })
   )
@@ -297,7 +307,12 @@ export default async function activate(orca) {
 
   // Turns a task card into a workspace with an agent working on it. Orca creates the branch and
   // worktree, then starts the agent with the prompt once the project's setup has run.
-  orca.panels.handle('task.start', async ({ taskId, boardId, projectId, agent, name, prompt, open }) => {
+  /**
+   * Turns a task card into a workspace with an agent working on it, for Start and for Autopilot.
+   * Orca creates the branch and worktree, then starts the agent with the prompt once the
+   * project's setup has run. `by` names who started it, for the card's history.
+   */
+  async function startTask({ taskId, boardId, projectId, agent, name, prompt, open, by = '' }) {
     if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
     if (typeof projectId !== 'string' || !projectId) throw Object.assign(new Error('Pick a project'), { code: 'invalid_params' })
     const stored = normalizeState(await orca.storage.get(STORE_KEY))
@@ -326,11 +341,55 @@ export default async function activate(orca) {
       state.tasks = state.tasks.filter((t) => t.id !== taskId)
       if (!board.pinned.includes(workspaceId)) board.pinned.push(workspaceId)
       carryActivity(state, taskId, workspaceId)
-      addEntry(state, workspaceId, `Started as workspace ${row?.name ?? cleanName} with ${agent}`)
-      if (hasColumn(board, 'in-progress')) moveCard(state, board, workspaceId, 'in-progress', 'task started')
+      addEntry(state, workspaceId, `Started${by ? ` by ${by}` : ''} as workspace ${row?.name ?? cleanName} with ${agent}`, Date.now(), 'started')
+      if (hasColumn(board, 'in-progress')) moveCard(state, board, workspaceId, 'in-progress', by ? `${by} started it` : 'task started')
     })
     return { workspaceId }
-  })
+  }
+
+  orca.panels.handle('task.start', (input) => startTask({ ...input, by: '' }))
+
+  // Autopilot: after each refresh, start at most one ready task on one board, never two at once.
+  let piloting = false
+  async function runAutopilot(workspaces) {
+    if (piloting) return
+    piloting = true
+    try {
+      const state = normalizeState(await orca.storage.get(STORE_KEY))
+      for (const board of state.boards) {
+        const plan = autopilotStatus(state, board, workspaces)
+        if (plan.state !== 'start') continue
+        const task = state.tasks.find((t) => t.id === plan.taskId)
+        try {
+          await startTask({
+            taskId: task.id,
+            boardId: board.id,
+            projectId: board.defaultProjectId,
+            agent: board.defaultAgent,
+            name: workspaceNameFor(task.title),
+            prompt: fillPrompt(board.promptTemplate, task),
+            open: board.defaultOpen,
+            by: 'Autopilot'
+          })
+          await withState((s) => { const b = s.boards.find((x) => x.id === board.id); if (b) countStart(b) })
+          if ((await orca.settings.get('notifyAutopilot')) !== false) {
+            await orca.host.call('notifications.show', { title: 'Autopilot started a task', body: task.title })
+          }
+        } catch (error) {
+          await withState((s) => {
+            const t = s.tasks.find((x) => x.id === task.id)
+            if (t) t.autopilotSkipUntil = Date.now() + RETRY_AFTER_MS
+            addEntry(s, task.id, `Autopilot could not start it: ${error?.message ?? error}. Trying again in an hour.`, Date.now(), 'autopilot-failed')
+          })
+        }
+        return
+      }
+    } catch (error) {
+      orca.log(`autopilot failed: ${error?.message ?? error}`)
+    } finally {
+      piloting = false
+    }
+  }
 
   // Fix it, step 1: the request's review comments and failing checks. The panel lists them, the
   // person picks comments (writers' ones are picked by default), reads and edits the prompt, and
@@ -358,7 +417,7 @@ export default async function activate(orca) {
     if (!text) throw Object.assign(new Error('The prompt is empty'), { code: 'invalid_params' })
     await orca.host.call('agent.launch', { workspaceId: ws.id, agent, prompt: text })
     await withState((state) => {
-      addEntry(state, ws.id, `Fix it: ${agent} restarted with the review feedback`)
+      addEntry(state, ws.id, `Fix it: ${agent} restarted with the review feedback`, Date.now(), 'fix')
       for (const board of state.boards) {
         if (belongsTo(board, ws) && board.columns.some((c) => c.id === 'in-progress')) moveCard(state, board, ws.id, 'in-progress', 'Fix it')
       }
@@ -412,7 +471,7 @@ export default async function activate(orca) {
     const agent = (await agentsOf(workspaceId)).find((a) => a.sessionId === sessionId)
     if (!agent || !RESUMABLE.has(agent.agent)) throw Object.assign(new Error('That agent session cannot be resumed here'), { code: 'invalid_params' })
     const result = await orca.host.call('agent.resume', { workspaceId, agent: agent.agent, sessionId })
-    await withState((state) => addEntry(state, workspaceId, `Resumed ${agent.agent}${agent.title ? `: ${agent.title}` : ''}`))
+    await withState((state) => addEntry(state, workspaceId, `Resumed ${agent.agent}${agent.title ? `: ${agent.title}` : ''}`, Date.now(), 'resume'))
     return result
   })
 
@@ -428,8 +487,17 @@ export default async function activate(orca) {
     const { accepted } = await orca.host.call('terminal.sendText', { terminalId: id, text: line, enter: pressEnter })
     if (!accepted) throw Object.assign(new Error('The terminal did not take the text'), { code: 'action_failed' })
     const shown = line ? `"${line.length > 60 ? `${line.slice(0, 60)}…` : line}"` : 'Enter'
-    await withState((state) => addEntry(state, workspaceId, `You replied: ${shown}`))
+    await withState((state) => addEntry(state, workspaceId, `You replied: ${shown}`, Date.now(), 'reply'))
     return { ok: true }
+  })
+
+  const STANDUP_HOURS = new Set([24, 72, 168])
+  orca.panels.handle('board.standup', async ({ boardId, hours }) => {
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    const board = findBoard(state, boardId)
+    const period = STANDUP_HOURS.has(hours) ? hours : 24
+    const withPr = lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+    return { text: buildStandup(state, board, withPr, period) }
   })
 
   orca.panels.handle('card.activity', async ({ cardId }) => {

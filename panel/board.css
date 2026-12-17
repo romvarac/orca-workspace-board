@@ -146,3 +146,7 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 #cReplyBox.needs { border: 1px solid #ff8a8a; border-radius: 8px; padding: 0 8px 8px; }
 .history li { display: flex; gap: 10px; font-size: 12px; }
 .history time { color: var(--muted); min-width: 92px; }
+
+/* Autopilot badge. */
+.pilot { font-size: 12px; margin-top: 2px; color: #8fb4ff; }
+.pilot.blocked, .pilot.capped { color: #f5b83d; }
