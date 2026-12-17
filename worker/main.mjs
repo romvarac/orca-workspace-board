@@ -16,7 +16,7 @@ import {
   pruneGone,
   rememberWorkspaces
 } from './board-state.mjs'
-import { canCheck, readPr } from './pr-status.mjs'
+import { canCheck, knownTool, readReview } from './review-status.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
@@ -77,23 +77,25 @@ export default async function activate(orca) {
     void pollPrs()
     const { lastSeen, ...forPanel } = state
     const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
-    return { ...forPanel, workspaces: withPr, truncated, github }
+    return { ...forPanel, workspaces: withPr, truncated, tools }
   }
 
   // Pull request status, read with gh in the background so the board never waits on GitHub.
   const prCache = new Map() // workspace id -> { pr, at }
   const forcedPr = new Set()
-  let github = { status: 'unknown' }
+  // Each tool's state as the board shows it: unknown, ok, missing or auth (signed out).
+  const tools = { gh: 'unknown', glab: 'unknown' }
   let lastList = []
   let polling = false
 
   async function pollPrs() {
-    if (polling || github.status === 'gh_missing') return
+    if (polling) return
     polling = true
     try {
       const now = Date.now()
       const due = lastList
         .filter(canCheck)
+        .filter((w) => tools[knownTool(w)] !== 'missing')
         .filter((w) => forcedPr.has(w.id) || now - (prCache.get(w.id)?.at ?? 0) > PR_POLL_MS)
         .slice(0, PR_MAX_PER_ROUND)
       if (!due.length) return
@@ -103,20 +105,18 @@ export default async function activate(orca) {
         while (queue.length) {
           const ws = queue.shift()
           forcedPr.delete(ws.id)
+          if (tools[knownTool(ws)] === 'missing') continue
           try {
-            const pr = await readPr(ws)
+            const pr = await readReview(ws)
             const before = JSON.stringify(prCache.get(ws.id)?.pr ?? null)
             prCache.set(ws.id, { pr, at: Date.now() })
             if (JSON.stringify(pr) !== before) changed = true
-            github = { status: 'ok' }
+            const tool = knownTool(ws)
+            if (tool) tools[tool] = 'ok'
           } catch (error) {
             prCache.set(ws.id, { pr: prCache.get(ws.id)?.pr ?? null, at: Date.now() })
-            if (error.code === 'gh_missing' || error.code === 'gh_auth') {
-              github = { status: error.code }
-              queue.length = 0
-            } else {
-              orca.log(`gh pr view failed in ${ws.name}: ${error.message}`)
-            }
+            if (error.tool) tools[error.tool] = error.code.endsWith('_missing') ? 'missing' : 'auth'
+            else orca.log(`review status failed in ${ws.name}: ${error.message}`)
           }
         }
       })

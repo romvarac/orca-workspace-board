@@ -110,8 +110,11 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
     const mine = data.workspaces.filter((w) => belongsTo(b, w))
     const working = mine.filter((w) => w.status?.state === 'working').length
     const needs = mine.filter((w) => w.status?.state === 'permission').length
-    const prNote = data.github?.status === 'gh_missing' ? ' · PR status off: install gh'
-      : data.github?.status === 'gh_auth' ? ' · PR status off: run gh auth login' : ''
+    const TOOL_NOTE = { missing: (t) => `install ${t}`, auth: (t) => `run ${t} auth login` }
+    const prNote = Object.entries(data.tools ?? {})
+      .filter(([, state]) => TOOL_NOTE[state])
+      .map(([tool, state]) => ` · ${tool === 'gh' ? 'PR' : 'MR'} status off: ${TOOL_NOTE[state](tool)}`)
+      .join('')
     $('summary').textContent = `${mine.length} ${mine.length === 1 ? 'workspace' : 'workspaces'} · ${working} working · ${needs} ${needs === 1 ? 'needs' : 'need'} you` + (data.truncated ? ' · list cut short' : '') + prNote
     const sel = $('project')
     const cur = sel.value
@@ -140,9 +143,10 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspace
   const CHECKS_LABEL = { passing: 'CI passing', failing: 'CI failing', running: 'CI running' }
   function prRow(pr) {
     const row = el('div', 'row pr')
-    const link = el('button', 'prlink', `PR #${pr.number}`)
+    const isMr = pr.kind === 'MR'
+    const link = el('button', 'prlink', isMr ? `MR !${pr.number}` : `PR #${pr.number}`)
     link.type = 'button'
-    link.title = 'Open on GitHub'
+    link.title = isMr ? 'Open on GitLab' : 'Open on GitHub'
     link.disabled = !pr.url || !orca.shell
     link.onclick = (e) => { e.stopPropagation(); orca.shell.openExternal(pr.url).catch(showError) }
     row.append(link, el('span', `prstate ${pr.label.toLowerCase().replace(/\s+/g, '-')}`, pr.label))

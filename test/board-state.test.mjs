@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DONE_KEEP_MS, applyAgentStarts, applyMerged, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
 import { canCheck, summarizeChecks, toPr } from '../worker/pr-status.mjs'
+import { pipelineChecks, toMr } from '../worker/mr-status.mjs'
+import { providerForRemote } from '../worker/review-status.mjs'
 
 const ws = (id, state, lastActivityAt = 1000, extra = {}) => ({
   id, name: id, branch: `feat/${id}`, project: 'my-service', status: { state, unread: false, terminalCount: 1, lastActivityAt }, ...extra
@@ -151,7 +153,7 @@ test('moves a card to Done when its pull request merges, once per PR', () => {
 
 test('reads a PR from gh output', () => {
   const pr = toPr({ number: 12, state: 'OPEN', isDraft: false, reviewDecision: 'CHANGES_REQUESTED', url: 'https://github.com/o/r/pull/12', statusCheckRollup: [] })
-  assert.deepEqual(pr, { number: 12, state: 'OPEN', label: 'Changes requested', url: 'https://github.com/o/r/pull/12', checks: 'none' })
+  assert.deepEqual(pr, { kind: 'PR', number: 12, state: 'OPEN', label: 'Changes requested', url: 'https://github.com/o/r/pull/12', checks: 'none' })
   assert.equal(toPr({ number: 3, state: 'MERGED', isDraft: true }).label, 'Merged')
   assert.equal(toPr({ number: 4, state: 'OPEN', isDraft: true }).label, 'Draft')
   assert.equal(toPr({ number: 5, state: 'OPEN', url: 'javascript:alert(1)' }).url, null)
@@ -173,4 +175,34 @@ test('checks only local worktrees with a branch', () => {
   assert.equal(canCheck({ kind: 'worktree', branch: 'main', hostId: 'ssh:box', path: '/r' }), false)
   assert.equal(canCheck({ kind: 'folder', branch: null, hostId: 'local', path: '/r' }), false)
   assert.equal(canCheck({ kind: 'worktree', branch: 'main', hostId: 'local', path: '//wsl.localhost/Ubuntu/r' }), false)
+})
+
+test('reads a GitLab merge request', () => {
+  const open = toMr({ iid: 42, state: 'opened', draft: false, detailed_merge_status: 'not_approved', web_url: 'https://gitlab.example.com/g/r/-/merge_requests/42', head_pipeline: { status: 'failed' } })
+  assert.deepEqual(open, { kind: 'MR', number: 42, state: 'OPEN', label: 'Approval required', url: 'https://gitlab.example.com/g/r/-/merge_requests/42', checks: 'failing' })
+  assert.equal(toMr({ iid: 1, state: 'merged' }).state, 'MERGED')
+  assert.equal(toMr({ iid: 2, state: 'closed' }).label, 'Closed')
+  assert.equal(toMr({ iid: 3, state: 'opened', draft: true }).label, 'Draft')
+  assert.equal(toMr({ iid: 4, state: 'opened', detailed_merge_status: 'mergeable' }).label, 'Ready to merge')
+  assert.equal(toMr({ iid: 5, state: 'opened', detailed_merge_status: 'something_new' }).label, 'Open')
+  assert.equal(toMr({ iid: 6, state: 'opened', web_url: 'http://insecure' }).url, null)
+  assert.equal(toMr({ title: 'no iid' }), null)
+})
+
+test('sums up a GitLab pipeline', () => {
+  assert.equal(pipelineChecks({ status: 'success' }), 'passing')
+  assert.equal(pipelineChecks({ status: 'failed' }), 'failing')
+  assert.equal(pipelineChecks({ status: 'running' }), 'running')
+  assert.equal(pipelineChecks({ status: 'pending' }), 'running')
+  assert.equal(pipelineChecks({ status: 'canceled' }), 'none')
+  assert.equal(pipelineChecks(null), 'none')
+})
+
+test('picks GitHub or GitLab from the origin address', () => {
+  assert.equal(providerForRemote('git@github.com:o/r.git'), 'github')
+  assert.equal(providerForRemote('https://github.com/o/r.git\n'), 'github')
+  assert.equal(providerForRemote('git@gitlab.com:g/r.git'), 'gitlab')
+  assert.equal(providerForRemote('https://gitlab.mycompany.vn/team/r.git'), 'gitlab')
+  assert.equal(providerForRemote('https://notgithub.com/o/r.git'), 'gitlab')
+  assert.equal(providerForRemote(''), 'none')
 })

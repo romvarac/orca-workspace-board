@@ -101,8 +101,8 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .row.pr { font-size: 12px; gap: 6px; }
 .prlink { min-height: 22px; padding: 0 6px; font-size: 12px; font-weight: 600; }
 .prstate { color: var(--muted); }
-.prstate.approved, .prstate.merged { color: #4ade9b; }
-.prstate.changes-requested { color: #ff8a8a; }
+.prstate.approved, .prstate.merged, .prstate.ready-to-merge { color: #4ade9b; }
+.prstate.changes-requested, .prstate.conflicts { color: #ff8a8a; }
 .ci { font-size: 11px; border-radius: 4px; padding: 0 6px; }
 .ci.passing { color: #4ade9b; border: 1px solid #4ade9b66; }
 .ci.failing { color: #ff8a8a; border: 1px solid #ff8a8a66; }
