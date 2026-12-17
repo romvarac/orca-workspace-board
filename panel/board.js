@@ -38,10 +38,13 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     m.hidden = !error
   }
 
+  // Runs a worker action, then redraws: a tab never hears the worker's redraw notice, and a
+  // board that waits for it looks as if the action did nothing.
   async function act(name, input) {
     try {
       await request(name, input)
       showError(null)
+      await load()
     } catch (error) {
       showError(error)
     }
@@ -708,7 +711,12 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     first.prepend(input)
     input.focus()
     input.onkeydown = (e) => {
-      if (e.key === 'Enter' && input.value.trim()) act('task.add', { boardId: b.id, title: input.value })
+      if (e.key === 'Enter' && input.value.trim()) {
+        // Take the text and drop the box at once, so a second Enter cannot add the task twice.
+        const title = input.value
+        input.remove()
+        act('task.add', { boardId: b.id, title })
+      }
       if (e.key === 'Escape') input.remove()
     }
   }

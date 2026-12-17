@@ -499,3 +499,29 @@ test('a quiet standup says so', () => {
   const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
   assert.equal(buildStandup(state, state.boards[0], [], 72, NOON), 'Standup: Team (last 3 days)\n\nNothing moved, and nothing needs attention.')
 })
+
+test('a workspace missing from one list keeps its place until it is removed or long unseen', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B', source: { kind: 'manual' } }] })
+  const board = state.boards[0]
+  rememberWorkspaces(state, [ws('ssh-1', 'working')], NOON)
+  board.place['ssh-1'] = 'testing'
+  board.pinned.push('ssh-1')
+
+  pruneGone(state, [])
+  assert.equal(board.place['ssh-1'], 'testing')
+  assert.deepEqual(board.pinned, ['ssh-1'])
+
+  archiveRemoved(state, new Map([['ssh-1', NOON + 1]]))
+  pruneGone(state, [])
+  assert.equal(board.place['ssh-1'], undefined)
+  assert.deepEqual(board.pinned, [])
+})
+
+test('a workspace unseen for over a week is forgotten', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B' }] })
+  rememberWorkspaces(state, [ws('old', 'idle')], NOON)
+  state.boards[0].place.old = 'testing'
+  rememberWorkspaces(state, [], NOON + 8 * 86400000)
+  pruneGone(state, [])
+  assert.equal(state.boards[0].place.old, undefined)
+})

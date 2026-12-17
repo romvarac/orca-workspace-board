@@ -50,10 +50,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.9.0
+   https://github.com/romvarac/orca-workspace-board#v0.9.1
    ```
 
-3. Select **Continue**, check that the version is `0.9.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.9.1`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -61,7 +61,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.9.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.9.1"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -230,8 +230,12 @@ out, the board works and shows no status for those repos.
 ## Tests
 
 ```sh
-node --test test/board-state.test.mjs
+make test        # or: orca plugin test .
 ```
+
+`test/board-state.test.mjs` checks the board rules and runs with plain `node --test` too.
+`test/worker.test.mjs` runs the real worker against Orca's stand-in host (`orca/testing`) to check
+races and failures around Start, Autopilot and notifications, so it needs `orca plugin test`.
 
 ## Files
 

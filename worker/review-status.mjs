@@ -33,11 +33,18 @@ const remotes = new Map() // workspace id -> { provider, host }
 async function remoteFor(ws) {
   if (remotes.has(ws.id)) return remotes.get(ws.id)
   const git = await findTool('git')
-  let url = ''
-  if (git) {
-    try {
-      url = await run(git, ['-C', ws.path, 'remote', 'get-url', 'origin'], undefined)
-    } catch {}
+  if (!git) return { provider: 'none', host: null }
+  let url
+  try {
+    url = await run(git, ['-C', ws.path, 'remote', 'get-url', 'origin'], undefined)
+  } catch (error) {
+    // "No such remote" is a real answer: this repo has no origin. Anything else (the folder is not
+    // ready yet, git failed once) is not, so ask again next time instead of remembering "none".
+    if (!/no such remote/i.test(`${error.stderr ?? ''}`)) {
+      console.error(`git remote get-url failed in ${ws.path}: ${String(error.stderr || error.message).trim()}`)
+      return { provider: 'none', host: null }
+    }
+    url = ''
   }
   const provider = providerForRemote(url)
   const remote = { provider, host: provider === 'other' ? hostFromRemote(url) : null }

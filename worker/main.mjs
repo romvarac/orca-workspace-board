@@ -37,6 +37,18 @@ const STATUS_REFRESH_MS = 60 * 1000
 
 const START_AGENTS = new Set(START_AGENT_LIST)
 
+// The worker's repeating timers, stopped by deactivate when Orca (or a test) stops the worker.
+const timers = new Set()
+const every = (ms, fn) => timers.add(setInterval(fn, ms))
+
+export function deactivate() {
+  for (const id of timers) clearInterval(id)
+  timers.clear()
+  clearTimeout(refreshTimer)
+}
+
+let refreshTimer = null
+
 /** @type {import('orca/worker').Activate} */
 export default async function activate(orca) {
   // One write at a time: two panel actions must not overwrite each other's change.
@@ -85,7 +97,8 @@ export default async function activate(orca) {
       applyAutoReview(s, workspaces)
       if (!truncated) {
         pruneGone(s, workspaces)
-        const live = new Set([...workspaces.map((w) => w.id), ...s.tasks.map((t) => t.id), ...s.done.map((d) => d.workspaceId)])
+        // Workspaces missing from this list but seen lately (an SSH host offline) keep their history.
+        const live = new Set([...workspaces.map((w) => w.id), ...Object.keys(s.lastSeen), ...s.tasks.map((t) => t.id), ...s.done.map((d) => d.workspaceId)])
         pruneActivity(s, live)
       }
       return s
@@ -96,9 +109,9 @@ export default async function activate(orca) {
     const { lastSeen, activity, ...forPanel } = state
     const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
     void announce(withPr)
-    void runAutopilot(workspaces)
+    void runAutopilot(workspaces, truncated)
     const autopilot = Object.fromEntries(state.boards.map((b) => {
-      const { state: mode, reason, today, cap } = autopilotStatus(state, b, workspaces)
+      const { state: mode, reason, today, cap } = autopilotStatus(state, b, workspaces, Date.now(), truncated)
       return [b.id, { mode, reason, today, cap }]
     }))
     return { ...forPanel, workspaces: withPr, truncated, tools, autopilot }
@@ -107,7 +120,13 @@ export default async function activate(orca) {
   // Desktop notifications for changes worth interrupting for, and the status bar counts.
   let alertMemory = {}
   let lastWithPr = []
-  async function announce(withPr) {
+  // One announce at a time: two at once would both see a change as new and say it twice.
+  let announceQueue = Promise.resolve()
+  function announce(withPr) {
+    announceQueue = announceQueue.then(() => announceNow(withPr))
+    return announceQueue
+  }
+  async function announceNow(withPr) {
     lastWithPr = withPr
     try {
       const prefs = {
@@ -138,7 +157,7 @@ export default async function activate(orca) {
     }
     await orca.host.call('notifications.show', { title: 'Nothing needs you', body: 'No agent is waiting and no CI is failing.' })
   })
-  setInterval(() => { void snapshot().catch((e) => orca.log(`status refresh failed: ${e.message}`)) }, STATUS_REFRESH_MS)
+  every(STATUS_REFRESH_MS, () => { void snapshot().catch((e) => orca.log(`status refresh failed: ${e.message}`)) })
 
   // Pull request status, read with gh in the background so the board never waits on GitHub.
   const prCache = new Map() // workspace id -> { pr, at }
@@ -197,7 +216,7 @@ export default async function activate(orca) {
       polling = false
     }
   }
-  setInterval(() => { void pollPrs().catch((e) => orca.log(`PR poll failed: ${e.message}`)) }, PR_POLL_MS)
+  every(PR_POLL_MS, () => { void pollPrs().catch((e) => orca.log(`PR poll failed: ${e.message}`)) })
 
   const findBoard = (state, boardId) => {
     const board = state.boards.find((b) => b.id === boardId)
@@ -232,6 +251,8 @@ export default async function activate(orca) {
         const index = state.boards.findIndex((b) => b.id === boardId)
         if (index < 0) throw Object.assign(new Error('That board no longer exists'), { code: 'conflict' })
         state.boards[index] = makeBoard(input, state.boards[index])
+        // Saving settings (say, a fixed default project) lifts a pause from a failed start.
+        state.boards[index].autopilotPauseUntil = 0
         return { boardId }
       }
       if (state.boards.length >= MAX_BOARDS) {
@@ -312,47 +333,76 @@ export default async function activate(orca) {
    * Orca creates the branch and worktree, then starts the agent with the prompt once the
    * project's setup has run. `by` names who started it, for the card's history.
    */
+  // Tasks being started right now: a second Start (a click racing Autopilot) is refused.
+  const startingTasks = new Set()
+
   async function startTask({ taskId, boardId, projectId, agent, name, prompt, open, by = '' }) {
     if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
     if (typeof projectId !== 'string' || !projectId) throw Object.assign(new Error('Pick a project'), { code: 'invalid_params' })
-    const stored = normalizeState(await orca.storage.get(STORE_KEY))
-    const board = stored.boards.find((b) => b.id === boardId)
-    const task = stored.tasks.find((t) => t.id === taskId)
-    if (board?.requireReady && task) {
-      const { ready, missing } = readiness(task)
-      if (!ready) throw Object.assign(new Error(`Not ready: add ${missing.join(' and ')}`), { code: 'invalid_params' })
-    }
-    const cleanName = cleanTaskTitle(name)
-    const cleanPrompt = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
-    const created = await orca.host.call('workspace.create', {
-      projectId,
-      agent,
-      ...(cleanName ? { name: cleanName } : {}),
-      ...(cleanPrompt ? { prompt: cleanPrompt } : {}),
-      open: open === true
-    })
-    const { workspaces } = await listWorkspaces()
-    // workspace.create answers the id other methods take; match the list row by it, else by name.
-    const row = workspaces.find((w) => w.id === created.workspaceId || w.id.endsWith(created.workspaceId)) ??
-      workspaces.find((w) => w.name === cleanName)
-    const workspaceId = row?.id ?? created.workspaceId
+    // Reserve the task inside the write queue, so no other start or edit can slip in between.
     await withState((state) => {
-      const board = findBoard(state, boardId)
-      state.tasks = state.tasks.filter((t) => t.id !== taskId)
-      if (!board.pinned.includes(workspaceId)) board.pinned.push(workspaceId)
-      carryActivity(state, taskId, workspaceId)
-      addEntry(state, workspaceId, `Started${by ? ` by ${by}` : ''} as workspace ${row?.name ?? cleanName} with ${agent}`, Date.now(), 'started')
-      if (hasColumn(board, 'in-progress')) moveCard(state, board, workspaceId, 'in-progress', by ? `${by} started it` : 'task started')
-    })
-    return { workspaceId }
+      const task = state.tasks.find((t) => t.id === taskId && t.boardId === boardId)
+      if (!task) throw Object.assign(new Error('That task no longer exists; it may have been started already'), { code: 'conflict' })
+      if (startingTasks.has(taskId)) throw Object.assign(new Error('That task is already starting'), { code: 'conflict' })
+      const board = state.boards.find((b) => b.id === boardId)
+      if (board?.requireReady) {
+        const { ready, missing } = readiness(task)
+        if (!ready) throw Object.assign(new Error(`Not ready: add ${missing.join(' and ')}`), { code: 'invalid_params' })
+      }
+      startingTasks.add(taskId)
+    }, false)
+    try {
+      const cleanName = cleanTaskTitle(name)
+      const cleanPrompt = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
+      const created = await orca.host.call('workspace.create', {
+        projectId,
+        agent,
+        ...(cleanName ? { name: cleanName } : {}),
+        ...(cleanPrompt ? { prompt: cleanPrompt } : {}),
+        open: open === true
+      })
+      // The workspace exists now. From here nothing may leave the task card behind, or a retry
+      // would create a second workspace: later problems are logged, never thrown.
+      let workspaceId = created.workspaceId
+      let label = cleanName
+      try {
+        const { workspaces } = await listWorkspaces()
+        // workspace.create answers the id other methods take. Match the list row by that id only;
+        // a name can belong to an older workspace, so guessing by name could pick the wrong one.
+        const row = workspaces.find((w) => w.id === created.workspaceId || w.id.endsWith(`:${created.workspaceId}`))
+        if (row) {
+          workspaceId = row.id
+          label = row.name
+        }
+      } catch (error) {
+        orca.log(`started ${workspaceId} but could not list workspaces: ${error?.message ?? error}`)
+      }
+      try {
+        await withState((state) => {
+          state.tasks = state.tasks.filter((t) => t.id !== taskId)
+          carryActivity(state, taskId, workspaceId)
+          addEntry(state, workspaceId, `Started${by ? ` by ${by}` : ''} as workspace ${label} with ${agent}`, Date.now(), 'started')
+          const board = state.boards.find((b) => b.id === boardId)
+          if (!board) return
+          if (!board.pinned.includes(workspaceId)) board.pinned.push(workspaceId)
+          if (hasColumn(board, 'in-progress')) moveCard(state, board, workspaceId, 'in-progress', by ? `${by} started it` : 'task started')
+        })
+      } catch (error) {
+        orca.log(`started ${workspaceId} but could not update the board: ${error?.message ?? error}`)
+      }
+      return { workspaceId }
+    } finally {
+      startingTasks.delete(taskId)
+    }
   }
 
   orca.panels.handle('task.start', (input) => startTask({ ...input, by: '' }))
 
   // Autopilot: after each refresh, start at most one ready task on one board, never two at once.
   let piloting = false
-  async function runAutopilot(workspaces) {
-    if (piloting) return
+  async function runAutopilot(workspaces, truncated) {
+    // A cut-short list under-counts In progress, so starting now could pass the limit.
+    if (piloting || truncated) return
     piloting = true
     try {
       const state = normalizeState(await orca.storage.get(STORE_KEY))
@@ -360,6 +410,7 @@ export default async function activate(orca) {
         const plan = autopilotStatus(state, board, workspaces)
         if (plan.state !== 'start') continue
         const task = state.tasks.find((t) => t.id === plan.taskId)
+        let started = false
         try {
           await startTask({
             taskId: task.id,
@@ -371,16 +422,27 @@ export default async function activate(orca) {
             open: board.defaultOpen,
             by: 'Autopilot'
           })
-          await withState((s) => { const b = s.boards.find((x) => x.id === board.id); if (b) countStart(b) })
-          if ((await orca.settings.get('notifyAutopilot')) !== false) {
-            await orca.host.call('notifications.show', { title: 'Autopilot started a task', body: task.title })
-          }
+          started = true
         } catch (error) {
+          // Pause the whole board, not just this task: a bad default project or agent would fail
+          // every task. Written without a redraw notice, so the failure cannot trigger another run.
           await withState((s) => {
             const t = s.tasks.find((x) => x.id === task.id)
             if (t) t.autopilotSkipUntil = Date.now() + RETRY_AFTER_MS
-            addEntry(s, task.id, `Autopilot could not start it: ${error?.message ?? error}. Trying again in an hour.`, Date.now(), 'autopilot-failed')
-          })
+            const b = s.boards.find((x) => x.id === board.id)
+            if (b) b.autopilotPauseUntil = Date.now() + RETRY_AFTER_MS
+            addEntry(s, task.id, `Autopilot could not start it: ${error?.message ?? error}. Autopilot on this board pauses for an hour.`, Date.now(), 'autopilot-failed')
+          }, false)
+        }
+        if (started) {
+          try {
+            await withState((s) => { const b = s.boards.find((x) => x.id === board.id); if (b) countStart(b) })
+            if ((await orca.settings.get('notifyAutopilot')) !== false) {
+              await orca.host.call('notifications.show', { title: 'Autopilot started a task', body: task.title })
+            }
+          } catch (error) {
+            orca.log(`autopilot started ${task.title} but could not record or announce it: ${error?.message ?? error}`)
+          }
         }
         return
       }
@@ -512,10 +574,9 @@ export default async function activate(orca) {
 
   // Agent and workspace changes: apply auto-review now (even with the panel closed), then tell
   // any open panel to redraw. Debounced because one agent turn sends several events.
-  let timer = null
   const refresh = () => {
-    clearTimeout(timer)
-    timer = setTimeout(() => {
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(() => {
       snapshot()
         .then(() => orca.panels.post('board.changed', {}))
         .catch((error) => orca.log(`refresh failed: ${error?.code ?? ''} ${error?.message ?? error}`))

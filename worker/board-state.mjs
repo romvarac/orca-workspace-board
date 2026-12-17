@@ -98,6 +98,7 @@ export function makeBoard(input, existing) {
     autopilotCap: Number.isInteger(input?.autopilotCap) ? Math.min(Math.max(input.autopilotCap, 1), AUTOPILOT_CAP_MAX) : 5,
     autopilotDay: existing?.autopilotDay ?? input?.autopilotDay ?? '',
     autopilotCount: existing?.autopilotCount ?? input?.autopilotCount ?? 0,
+    autopilotPauseUntil: existing?.autopilotPauseUntil ?? input?.autopilotPauseUntil ?? 0,
     place: existing?.place ?? {},
     autoAt: existing?.autoAt ?? {},
     startAt: existing?.startAt ?? {},
@@ -321,20 +322,24 @@ export function workspaceNameFor(title) {
   return slug || 'task'
 }
 
-/** Drops placements of workspaces that no longer exist, so storage does not grow forever. */
+/**
+ * Forgets placements, pins and auto-move memory of workspaces that are gone. Gone means Orca
+ * reported it removed (archiveRemoved then drops it from lastSeen), or it has not been listed for
+ * SEEN_KEEP_MS. One list without it is not enough: an offline SSH host leaves its workspaces out.
+ */
 export function pruneGone(state, workspaces) {
-  const live = new Set(workspaces.map((w) => w.id))
+  const keep = new Set([...workspaces.map((w) => w.id), ...Object.keys(state.lastSeen ?? {})])
   let changed = false
   for (const board of state.boards) {
     for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.placedAt]) {
       for (const id of Object.keys(map)) {
-        if (!live.has(id)) {
+        if (!keep.has(id)) {
           delete map[id]
           changed = true
         }
       }
     }
-    const pinned = board.pinned.filter((id) => live.has(id))
+    const pinned = board.pinned.filter((id) => keep.has(id))
     if (pinned.length !== board.pinned.length) {
       board.pinned = pinned
       changed = true

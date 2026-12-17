@@ -70,13 +70,13 @@ doctor: ## Check tools, sign-ins, Orca and the plugin
 
 # --- Develop ------------------------------------------------------------------------------------
 
-test: ## Run the tests
-	node --test test/board-state.test.mjs
+test: ## Run all tests (the worker tests need Orca's test runner)
+	"$(ORCA)" plugin test .
 
 check: ## Validate the manifest, check the board page, run the tests
 	"$(ORCA)" plugin validate .
 	"$(ORCA)" plugin check .
-	node --test test/board-state.test.mjs
+	"$(ORCA)" plugin test .
 
 load: ## Load this folder into Orca as a development plugin (prints the access it asks for)
 	@"$(ORCA)" plugin dev load . ; status=$$?; \
