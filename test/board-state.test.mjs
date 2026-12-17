@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DONE_KEEP_MS, applyAgentStarts, applyMerged, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
 import { canCheck, summarizeChecks, toPr } from '../worker/pr-status.mjs'
 import { pipelineChecks, toMr } from '../worker/mr-status.mjs'
-import { providerForRemote } from '../worker/review-status.mjs'
+import { hostFromRemote, providerForRemote } from '../worker/review-status.mjs'
 
 const ws = (id, state, lastActivityAt = 1000, extra = {}) => ({
   id, name: id, branch: `feat/${id}`, project: 'my-service', status: { state, unread: false, terminalCount: 1, lastActivityAt }, ...extra
@@ -198,11 +198,18 @@ test('sums up a GitLab pipeline', () => {
   assert.equal(pipelineChecks(null), 'none')
 })
 
-test('picks GitHub or GitLab from the origin address', () => {
+test('sorts remotes into GitHub and other hosts', () => {
   assert.equal(providerForRemote('git@github.com:o/r.git'), 'github')
   assert.equal(providerForRemote('https://github.com/o/r.git\n'), 'github')
-  assert.equal(providerForRemote('git@gitlab.com:g/r.git'), 'gitlab')
-  assert.equal(providerForRemote('https://gitlab.mycompany.vn/team/r.git'), 'gitlab')
-  assert.equal(providerForRemote('https://notgithub.com/o/r.git'), 'gitlab')
+  assert.equal(providerForRemote('git@gitlab.com:g/r.git'), 'other')
+  assert.equal(providerForRemote('https://notgithub.com/o/r.git'), 'other')
   assert.equal(providerForRemote(''), 'none')
+})
+
+test('reads the host from every remote form', () => {
+  assert.equal(hostFromRemote('git@gitlab.mycompany.vn:team/r.git\n'), 'gitlab.mycompany.vn')
+  assert.equal(hostFromRemote('ssh://git@GitLab.Example.com:2222/team/r.git'), 'gitlab.example.com')
+  assert.equal(hostFromRemote('https://gitlab.com/g/r.git'), 'gitlab.com')
+  assert.equal(hostFromRemote('/local/path/repo'), null)
+  assert.equal(hostFromRemote(''), null)
 })

@@ -25,10 +25,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.6.0
+   https://github.com/romvarac/orca-workspace-board#v0.6.1
    ```
 
-3. Select **Continue**, check that the version is `0.6.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.6.1`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -36,7 +36,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.6.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.6.1"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -51,6 +51,64 @@ From the command line instead (Orca must be running):
   `.orcaboard` file also opens as the board; the file only opens it, the boards are stored by the plugin.
 - Start an agent in a workspace and its card moves to **In progress**. When the agent finishes,
   the card moves to **In review** (turn this off per board under **⋯**).
+
+### Pull and merge request status
+
+Each workspace card can show its branch's pull request (GitHub) or merge request (GitLab), and
+move to **Done** when it is merged. The board reads them with the official command line tools and
+your own sign-in; it stores no token. It picks the tool from the repo's `origin` address:
+`github.com` uses `gh`, any other host uses `glab`. Only workspaces on this machine are checked
+(not SSH hosts or WSL), every 3 minutes and right after an agent finishes.
+
+#### GitHub
+
+```sh
+brew install gh        # Windows: winget install GitHub.cli   Linux: see cli.github.com
+gh auth login          # choose GitHub.com, then sign in in the browser
+```
+
+#### GitLab (gitlab.com or your company's GitLab)
+
+1. Install `glab`:
+
+   ```sh
+   brew install glab      # Windows: winget install glab.glab   Linux: see gitlab.com/gitlab-org/cli
+   ```
+
+2. Create a personal access token on your GitLab: **avatar → Edit profile → Access tokens →
+   Add new token**. The board only reads, so `read_api` is enough. If you also use `glab` for your
+   own work, GitLab's docs for `glab` recommend `api` and `write_repository`.
+
+3. Sign in, naming your GitLab host. For gitlab.com leave out `--hostname`.
+
+   ```sh
+   glab auth login --hostname gitlab.example.com
+   ```
+
+   Choose **Token**, paste the token, and pick `ssh` or `https` to match how you clone.
+
+4. Check it, from a folder of one of your GitLab repos:
+
+   ```sh
+   glab auth status --hostname gitlab.example.com
+   glab api "projects/:id/merge_requests?source_branch=:branch&per_page=1"
+   ```
+
+   The second command prints the newest merge request from the branch you are on, or `[]`.
+
+5. Look at the board. Within 3 minutes, cards of GitLab workspaces with a merge request show a
+   line such as `MR !42 · Approval required · CI failing`. Click **MR !42** to open it.
+
+The board only asks GitLab hosts that `glab auth status` reports you signed in to, and `glab` runs
+without `GITLAB_TOKEN` and similar variables, so a token never goes to a host you did not sign in
+to. A repo whose host has no `glab` sign-in shows no merge request, and the board's summary line
+says `MR status off: run glab auth login`.
+
+If your company GitLab uses its own certificate and `glab` reports a certificate error, ask your
+IT team for the certificate file and set it with `glab`'s `ca_cert` setting for that host (see
+`glab config --help`).
+
+Installing a tool or signing in takes effect on the next check; nothing needs restarting.
 
 ### Updates
 
@@ -70,7 +128,7 @@ Your boards and card positions are kept across updates.
 |---|---|
 | No **Board** entry in the sidebar | Open a workspace first; panels only show beside one. Check the plugin's switch is on under **Settings → Plugins → Installed**. |
 | "No readable orca-plugin.json was found" when adding from a folder | Use the full path, such as `/Users/you/code/orca-workspace-board`. The box does not understand `~` and needs the folder, not the file. |
-| No pull or merge request line on cards | GitHub: install `gh` and run `gh auth login`. GitLab: install `glab` (`brew install glab`) and run `glab auth login`, adding `--hostname <your GitLab host>` for a company GitLab. Only workspaces on this machine show status. The board's summary line says when a tool is missing or signed out. |
+| No pull or merge request line on cards | Follow [Pull and merge request status](#pull-and-merge-request-status). The board's summary line says when `gh` or `glab` is missing or signed out. Only workspaces on this machine show status. |
 | A card's status never changes | Start agents from Orca's agent picker, not by typing the command in a terminal, so Orca can track them. |
 | Something else | Run `orca plugin logs <plugin-key>` (`orca plugin list` shows the key) and share the output. |
 

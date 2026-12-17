@@ -4,6 +4,15 @@ import { execFile } from 'node:child_process'
 import { access } from 'node:fs/promises'
 
 const RUN_TIMEOUT_MS = 20000
+// Tokens glab would send to whatever host a repo points at. Without them glab uses only the
+// sign-in stored for that host by `glab auth login`.
+const GLAB_TOKEN_VARS = ['GITLAB_TOKEN', 'GITLAB_ACCESS_TOKEN', 'OAUTH_TOKEN', 'CI_JOB_TOKEN']
+
+function childEnv(file) {
+  const env = { ...process.env, GH_PROMPT_DISABLED: '1', GLAB_NO_PROMPT: '1', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' }
+  if (/(^|\/)glab$/.test(file)) for (const name of GLAB_TOKEN_VARS) delete env[name]
+  return env
+}
 const FOLDERS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']
 
 export function run(file, args, cwd) {
@@ -16,7 +25,7 @@ export function run(file, args, cwd) {
         timeout: RUN_TIMEOUT_MS,
         maxBuffer: 1024 * 1024,
         // Never stop to ask a question: there is nobody at this terminal.
-        env: { ...process.env, GH_PROMPT_DISABLED: '1', GLAB_NO_PROMPT: '1', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' }
+        env: childEnv(file)
       },
       (error, stdout, stderr) => {
         if (error) reject(Object.assign(error, { stderr: String(stderr ?? '') }))

@@ -95,17 +95,19 @@ export default async function activate(orca) {
       const now = Date.now()
       const due = lastList
         .filter(canCheck)
-        .filter((w) => tools[knownTool(w)] !== 'missing')
         .filter((w) => forcedPr.has(w.id) || now - (prCache.get(w.id)?.at ?? 0) > PR_POLL_MS)
         .slice(0, PR_MAX_PER_ROUND)
       if (!due.length) return
       let changed = false
+      // A tool found missing is skipped for the rest of this round only, so installing it later
+      // takes effect on the next round without restarting the plugin.
+      const missingNow = new Set()
       const queue = [...due]
       const workers = Array.from({ length: PR_CONCURRENCY }, async () => {
         while (queue.length) {
           const ws = queue.shift()
           forcedPr.delete(ws.id)
-          if (tools[knownTool(ws)] === 'missing') continue
+          if (missingNow.has(knownTool(ws))) continue
           try {
             const pr = await readReview(ws)
             const before = JSON.stringify(prCache.get(ws.id)?.pr ?? null)
@@ -115,7 +117,10 @@ export default async function activate(orca) {
             if (tool) tools[tool] = 'ok'
           } catch (error) {
             prCache.set(ws.id, { pr: prCache.get(ws.id)?.pr ?? null, at: Date.now() })
-            if (error.tool) tools[error.tool] = error.code.endsWith('_missing') ? 'missing' : 'auth'
+            if (error.tool) {
+              tools[error.tool] = error.code.endsWith('_missing') ? 'missing' : 'auth'
+              if (tools[error.tool] === 'missing') missingNow.add(error.tool)
+            }
             else orca.log(`review status failed in ${ws.name}: ${error.message}`)
           }
         }
