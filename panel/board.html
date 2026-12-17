@@ -112,10 +112,15 @@
     <p class="muted" id="fixWhat"></p>
     <label for="xAgent">Agent</label>
     <select id="xAgent"></select>
-    <label for="xPrompt">Prompt for the agent</label>
+    <fieldset>
+      <legend>Comments to include</legend>
+      <p class="muted" id="xHint">Comments from people who can write to the repo are ticked. Outside contributors are not: tick one only after reading it.</p>
+      <ul id="xComments" class="comments"></ul>
+    </fieldset>
+    <label for="xPrompt">Prompt for the agent (ticking a comment rebuilds it)</label>
     <textarea id="xPrompt" rows="12"></textarea>
-    <p class="warn">Read the prompt before starting. It quotes comments from the pull or merge request,
-      and anyone who can comment there wrote them. Remove anything you would not ask the agent to do.</p>
+    <p class="warn">Read the prompt before starting. Quoted comments are marked as data for the agent,
+      but that is a request, not a lock: remove anything you would not ask the agent to do yourself.</p>
     <div class="actions">
       <span class="spacer"></span>
       <button id="xCancel" type="button">Cancel</button>

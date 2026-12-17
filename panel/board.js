@@ -1,6 +1,7 @@
 import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspaceNameFor } from '../worker/board-state.mjs'
 import { DEFAULT_PROMPT_TEMPLATE, fillPrompt, readiness } from '../worker/task-details.mjs'
 import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
+import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '../worker/fix-prompt.mjs'
 
 {
   const POLL_MS = 30000
@@ -430,6 +431,38 @@ import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
   const needsFix = (pr) => pr?.state === 'OPEN' && (pr.checks === 'failing' || FIX_LABELS.has(pr.label))
   const canFix = (ws) => !ws.hostId || ws.hostId === 'local'
   let fixing = null
+  let fixFeedback = null
+  let fixPicks = new Set()
+  let fixMarker = ''
+  const rebuildFixPrompt = () => { $('xPrompt').value = buildFixPrompt(fixFeedback, fixPicks, fixMarker) }
+
+  function drawFixComments() {
+    const list = $('xComments')
+    list.textContent = ''
+    if (!fixFeedback.comments.length) list.append(el('li', 'muted', 'No open review comments.'))
+    for (const c of fixFeedback.comments) {
+      const li = el('li', c.trusted ? '' : 'outside')
+      const label = el('label')
+      const box = el('input')
+      box.type = 'checkbox'
+      box.checked = fixPicks.has(c.id)
+      box.onchange = () => {
+        if (box.checked) fixPicks.add(c.id)
+        else fixPicks.delete(c.id)
+        rebuildFixPrompt()
+      }
+      const body = el('span')
+      const who = el('span', 'who', cleanAuthor(c.author))
+      body.append(who)
+      if (!c.trusted) body.append(el('span', 'badge', 'outside contributor'))
+      if (c.path) body.append(document.createTextNode(` · ${cleanPath(c.path)}${Number.isInteger(c.line) ? `:${c.line}` : ''}`))
+      body.append(el('span', 'text', cleanBody(c.body)))
+      label.append(box, body)
+      li.append(label)
+      list.append(li)
+    }
+  }
+
   async function openFix(ws) {
     fixing = ws.id
     $('fixWhat').textContent = `${ws.name} · ${ws.pr.kind === 'MR' ? 'MR !' : 'PR #'}${ws.pr.number} · ${ws.pr.label}${ws.pr.checks === 'failing' ? ' · CI failing' : ''}`
@@ -437,12 +470,17 @@ import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
     if (!agents.options.length) for (const o of $('sAgent').options) agents.append(new Option(o.text, o.value))
     agents.value = store.get('startAgent') || 'claude'
     $('xPrompt').value = 'Reading the review comments and checks…'
+    $('xComments').textContent = ''
     $('xGo').disabled = true
     $('fixDialog').hidden = false
     try {
-      const { prompt } = await request('fix.prepare', { workspaceId: ws.id }, 60000)
+      const { feedback, picks } = await request('fix.prepare', { workspaceId: ws.id }, 60000)
       if (fixing !== ws.id) return
-      $('xPrompt').value = prompt
+      fixFeedback = feedback
+      fixPicks = new Set(picks)
+      fixMarker = makeMarker()
+      drawFixComments()
+      rebuildFixPrompt()
       $('xGo').disabled = false
       $('xPrompt').focus()
     } catch (error) {
@@ -450,7 +488,7 @@ import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
       showError(error)
     }
   }
-  const closeFix = () => { $('fixDialog').hidden = true; fixing = null }
+  const closeFix = () => { $('fixDialog').hidden = true; fixing = null; fixFeedback = null }
   $('xCancel').onclick = closeFix
   $('fixDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFix() })
   $('fixForm').addEventListener('submit', async (e) => {

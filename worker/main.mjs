@@ -18,7 +18,7 @@ import {
   rememberWorkspaces
 } from './board-state.mjs'
 import { canCheck, knownTool, providerOf, readReview } from './review-status.mjs'
-import { buildFixPrompt, readFeedback } from './feedback.mjs'
+import { defaultPicks, readFeedback } from './feedback.mjs'
 import { cleanTaskDetails, readiness } from './task-details.mjs'
 import { diffAlerts, statusBarFor, workspaceToOpen } from './alerts.mjs'
 
@@ -312,8 +312,9 @@ export default async function activate(orca) {
     return { workspaceId }
   })
 
-  // Fix it, step 1: the prompt, built from the request's review comments and failing checks.
-  // The panel shows it to the person, who edits it and presses Start; nothing runs before that.
+  // Fix it, step 1: the request's review comments and failing checks. The panel lists them, the
+  // person picks comments (writers' ones are picked by default), reads and edits the prompt, and
+  // presses Start; nothing runs before that.
   const findLocal = (workspaceId) => {
     const ws = lastList.find((w) => w.id === workspaceId)
     if (!ws || !canCheck(ws)) throw Object.assign(new Error('Fix it works for workspaces on this machine only'), { code: 'invalid_params' })
@@ -325,7 +326,8 @@ export default async function activate(orca) {
     if (!provider) throw Object.assign(new Error('No signed-in GitHub or GitLab for this repo'), { code: 'invalid_params' })
     const feedback = await readFeedback(ws, provider)
     if (!feedback?.number) throw Object.assign(new Error('No open pull or merge request for this branch'), { code: 'invalid_params' })
-    return { prompt: buildFixPrompt(feedback), comments: feedback.comments.length, checks: feedback.checks.length }
+    // The panel shows each comment with its author and builds the prompt from the ones picked.
+    return { feedback, picks: defaultPicks(feedback) }
   })
 
   // Fix it, step 2: start the agent in the same workspace and put the card back in In progress.

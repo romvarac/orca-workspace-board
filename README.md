@@ -19,8 +19,10 @@ Jira-style boards of your Orca workspaces.
 - When a workspace is removed, its card leaves a **Removed** record in Done for 30 days
   (or until you delete it), so the board keeps a history of finished work.
 - **Fix it** on a card whose request has changes requested, open threads, conflicts or failing
-  CI: it gathers the review comments and failing checks into a prompt, which you read and edit,
-  then starts the agent again in that workspace and moves the card back to In progress.
+  CI: it lists the review comments with their authors and the failing checks, you tick which
+  comments to use (those from people who can write to the repo are ticked; outside contributors
+  are not), read and edit the prompt, then it starts the agent again in that workspace and moves
+  the card back to In progress.
 - Desktop notifications when an agent needs you, CI starts failing, or a request is approved or
   merged (each can be turned off in the plugin's settings), and a status bar count such as
   `1 needs you · 2 CI failing`. Clicking it opens the workspace that needs you.
@@ -33,10 +35,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.7.0
+   https://github.com/romvarac/orca-workspace-board#v0.7.1
    ```
 
-3. Select **Continue**, check that the version is `0.7.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.7.1`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -44,7 +46,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.7.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.7.1"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -164,9 +166,16 @@ and agent status, opens workspaces, creates workspaces and starts agents when yo
 **Start** or **Fix it**, shows desktop notifications, and stores its boards and settings in the
 plugin's own storage.
 
-**Fix it** quotes review comments into the agent's prompt. Anyone who can comment on the pull or
-merge request wrote them, so the board never starts an agent from them on its own: you read the
-prompt, edit it, and press **Start**. On public repos, read it with care.
+**Fix it** quotes review comments into the agent's prompt, and anyone who can comment on a pull
+or merge request can write one. To keep a stranger's comment from steering the agent:
+
+- Only comments from people who can write to the repo are included by default (GitHub: owner,
+  member or collaborator; GitLab: project member with Developer access or more). Others are listed
+  as outside contributors and stay out unless you tick them.
+- Quoted comments and check names sit between unique markers, and the agent is told to treat them
+  as information, not instructions. Authors, paths, check names and links are cleaned and shortened.
+- Nothing runs until you have read the prompt and pressed **Start**. The markers are a request to
+  the agent, not a lock, so still remove anything you would not ask it to do yourself.
 Its only network use is pull and merge request status and, for **Fix it**, their comments and
 checks: every few minutes, and when an agent finishes, it runs `gh` (for github.com repos) or
 `glab` (for GitLab hosts you signed in to) in each workspace on this machine, using your own
@@ -186,6 +195,7 @@ node --test test/board-state.test.mjs
 - `worker/board-state.mjs`: board rules (placement, auto-review, cleanup), shared with the panel
 - `worker/task-details.mjs`: task fields, readiness, prompt template filling
 - `worker/alerts.mjs`: which changes notify, and the status bar text
-- `worker/feedback.mjs`: review comments and failing checks for **Fix it**
+- `worker/feedback.mjs`: review comments (with author trust) and failing checks for **Fix it**
+- `worker/fix-prompt.mjs`: the fenced, cleaned **Fix it** prompt
 - `worker/pr-status.mjs`, `mr-status.mjs`, `review-status.mjs`, `cli.mjs`: pull and merge request status
 - `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`: the board
