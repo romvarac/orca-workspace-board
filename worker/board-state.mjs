@@ -1,5 +1,6 @@
 // Pure board logic: no Orca calls, so it can be checked with plain Node.
 import { cleanTaskDetails, cleanTemplate } from './task-details.mjs'
+import { addEntry, cleanActivity } from './activity.mjs'
 
 export const STORE_KEY = 'boards-v1'
 export const MAX_BOARDS = 20
@@ -32,7 +33,8 @@ export function defaultState() {
     boards: [makeBoard({ name: 'All workspaces', source: { kind: 'all' } })],
     tasks: [],
     done: [],
-    lastSeen: {}
+    lastSeen: {},
+    activity: {}
   }
 }
 
@@ -88,6 +90,7 @@ export function makeBoard(input, existing) {
     autoAt: existing?.autoAt ?? {},
     startAt: existing?.startAt ?? {},
     mergedSeen: existing?.mergedSeen ?? {},
+    placedAt: existing?.placedAt ?? {},
     pinned: existing?.pinned ?? []
   }
 }
@@ -101,6 +104,7 @@ export function normalizeState(raw) {
     autoAt: b.autoAt && typeof b.autoAt === 'object' ? b.autoAt : {},
     startAt: b.startAt && typeof b.startAt === 'object' ? b.startAt : {},
     mergedSeen: b.mergedSeen && typeof b.mergedSeen === 'object' ? b.mergedSeen : {},
+    placedAt: b.placedAt && typeof b.placedAt === 'object' ? b.placedAt : {},
     pinned: Array.isArray(b.pinned) ? b.pinned.filter((x) => typeof x === 'string') : []
   }))
   const ids = new Set(boards.map((b) => b.id))
@@ -113,6 +117,7 @@ export function normalizeState(raw) {
           title: cleanText(t.title, TITLE_MAX) || 'Untitled task',
           col: typeof t.col === 'string' ? t.col : '',
           createdAt: Number(t.createdAt) || Date.now(),
+          movedAt: Number(t.movedAt) || Number(t.createdAt) || Date.now(),
           ...cleanTaskDetails(t)
         }))
         .slice(0, MAX_TASKS)
@@ -137,7 +142,7 @@ export function normalizeState(raw) {
       if (w && typeof w === 'object') lastSeen[id] = { name: String(w.name ?? ''), project: w.project ?? null, branch: w.branch ?? null, at: Number(w.at) || 0 }
     }
   }
-  return { boards, tasks, done, lastSeen }
+  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity) }
 }
 
 export function cleanTaskTitle(title) {
@@ -156,6 +161,20 @@ export function belongsTo(board, ws) {
 
 function hasColumn(board, id) {
   return board.columns.some((c) => c.id === id)
+}
+
+/**
+ * Puts a card in a column, remembers when, and adds a line to its history saying why
+ * (`why` such as "agent finished", or empty for a move by hand). Returns whether it moved.
+ */
+export function moveCard(state, board, cardId, col, why = '', now = Date.now()) {
+  if (board.place[cardId] === col) return false
+  board.place[cardId] = col
+  board.placedAt[cardId] = now
+  const name = board.columns.find((c) => c.id === col)?.name ?? col
+  const where = state.boards.length > 1 ? ` on ${board.name}` : ''
+  addEntry(state, cardId, `Moved to ${name}${where}${why ? ` (${why})` : ''}`, now)
+  return true
 }
 
 /** Column a workspace sits in on this board: where it was put, else by its agent status. */
@@ -180,7 +199,7 @@ export function applyAutoReview(state, workspaces) {
       const finishedAt = ws.status.lastActivityAt ?? 0
       if (board.autoAt[ws.id] === finishedAt) continue
       board.autoAt[ws.id] = finishedAt
-      if (columnFor(board, ws) === 'in-progress') board.place[ws.id] = 'in-review'
+      if (columnFor(board, ws) === 'in-progress') moveCard(state, board, ws.id, 'in-review', 'agent finished')
       changed = true
     }
   }
@@ -201,7 +220,7 @@ export function applyAgentStarts(state, workspaces, starts) {
       if (!board.autoStart || !hasColumn(board, 'in-progress') || !belongsTo(board, ws)) continue
       if (board.startAt[id] === startedAt) continue
       board.startAt[id] = startedAt
-      if (columnFor(board, ws) === board.columns[0].id) board.place[id] = 'in-progress'
+      if (columnFor(board, ws) === board.columns[0].id) moveCard(state, board, id, 'in-progress', 'agent started')
       changed = true
     }
   }
@@ -221,7 +240,7 @@ export function applyMerged(state, workspaces, prs) {
       if (!board.autoMerged || !belongsTo(board, ws)) continue
       if (board.mergedSeen[ws.id] === pr.number) continue
       board.mergedSeen[ws.id] = pr.number
-      board.place[ws.id] = doneColumn(board)
+      moveCard(state, board, ws.id, doneColumn(board), `${pr.kind === 'MR' ? 'MR !' : 'PR #'}${pr.number} merged`)
       changed = true
     }
   }
@@ -294,7 +313,7 @@ export function pruneGone(state, workspaces) {
   const live = new Set(workspaces.map((w) => w.id))
   let changed = false
   for (const board of state.boards) {
-    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen]) {
+    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.placedAt]) {
       for (const id of Object.keys(map)) {
         if (!live.has(id)) {
           delete map[id]

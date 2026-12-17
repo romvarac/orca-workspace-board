@@ -12,6 +12,9 @@ export function diffAlerts(previous, workspaces, prefs) {
   const alerts = []
   for (const ws of workspaces) {
     const now = {
+      state: ws.status?.state ?? null,
+      prNumber: ws.pr?.number ?? null,
+      label: ws.pr?.label ?? null,
       needsYou: ws.status?.state === 'permission',
       ciFailing: ws.pr?.checks === 'failing',
       approved: ws.pr ? ['Approved', 'Ready to merge'].includes(ws.pr.label) : false,

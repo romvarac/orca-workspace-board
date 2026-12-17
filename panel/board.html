@@ -128,6 +128,51 @@
     </div>
   </form>
 </div>
+<div id="cardDialog" class="overlay" hidden>
+  <div class="dialog wide" role="dialog" aria-labelledby="cName">
+    <div class="drawer-head">
+      <div>
+        <h2 id="cName"></h2>
+        <p class="muted" id="cMeta"></p>
+      </div>
+      <button id="cClose" type="button" aria-label="Close">✕</button>
+    </div>
+    <p id="cError" class="warn" role="alert" hidden></p>
+    <div class="row" id="cChips"></div>
+    <div class="row" id="cActions"></div>
+
+    <section aria-labelledby="cAgentsTitle">
+      <h3 id="cAgentsTitle">Agents</h3>
+      <ul id="cAgents" class="agents"></ul>
+    </section>
+
+    <section aria-labelledby="cOutputTitle">
+      <div class="row">
+        <h3 id="cOutputTitle">Latest output</h3>
+        <span class="spacer"></span>
+        <select id="cTerminal" aria-label="Terminal"></select>
+        <button id="cRefresh" type="button">Refresh</button>
+      </div>
+      <pre id="cOutput" class="output" tabindex="0"></pre>
+    </section>
+
+    <section aria-labelledby="cReplyTitle" id="cReplyBox">
+      <h3 id="cReplyTitle">Reply to the agent</h3>
+      <form id="cReplyForm" class="row">
+        <input id="cReply" maxlength="2000" placeholder="Type your answer" aria-label="Reply text" autocomplete="off">
+        <label class="check"><input id="cEnter" type="checkbox" checked> Press Enter</label>
+        <button id="cSend" class="primary" type="submit">Send</button>
+      </form>
+      <p class="muted">Typed into the terminal shown above, exactly as if you typed it there. One line;
+        leave it empty with Press Enter ticked to just press Enter.</p>
+    </section>
+
+    <section aria-labelledby="cHistoryTitle">
+      <h3 id="cHistoryTitle">History</h3>
+      <ol id="cHistory" class="history"></ol>
+    </section>
+  </div>
+</div>
 <script type="module" src="board.js"></script>
 </body>
 </html>

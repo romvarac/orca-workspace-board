@@ -23,6 +23,13 @@ Jira-style boards of your Orca workspaces.
   comments to use (those from people who can write to the repo are ticked; outside contributors
   are not), read and edit the prompt, then it starts the agent again in that workspace and moves
   the card back to In progress.
+- **Card drawer**: click a workspace card to see its agents (with **Resume** for finished ones),
+  the latest output of its terminals, its pull or merge request, and its history.
+- **Reply from the board**: when an agent needs you, **Reply** on the card opens the drawer at a box
+  that types your answer into that workspace's terminal, as if you typed it there.
+- **History and time in column**: each card records what happened (moves and why, agent started,
+  needs you, finished, PR opened, CI failing, merged, your replies). Cards show how long they have
+  sat in their column; middle columns turn amber after a day and red after three.
 - Desktop notifications when an agent needs you, CI starts failing, or a request is approved or
   merged (each can be turned off in the plugin's settings), and a status bar count such as
   `1 needs you · 2 CI failing`. Clicking it opens the workspace that needs you.
@@ -35,10 +42,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.7.1
+   https://github.com/romvarac/orca-workspace-board#v0.8.0
    ```
 
-3. Select **Continue**, check that the version is `0.7.1`, then **Install**.
+3. Select **Continue**, check that the version is `0.8.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -46,7 +53,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.7.1"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.8.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -146,6 +153,23 @@ Your boards and card positions are kept across updates.
 | A card's status never changes | Start agents from Orca's agent picker, not by typing the command in a terminal, so Orca can track them. |
 | Something else | Run `orca plugin logs <plugin-key>` (`orca plugin list` shows the key) and share the output. |
 
+## Setup with make
+
+From this folder, `make` lists everything. The usual order:
+
+```sh
+make setup                                   # install gh and glab (Homebrew), check node and Orca
+make config                                  # sign in to GitHub
+make config GITLAB_HOST=gitlab.example.com   # also sign in to your company GitLab
+make doctor GITLAB_HOST=gitlab.example.com   # check tools, sign-ins, Orca and the plugin
+make load                                    # load into Orca; prints the access it asks for
+make approve                                 # approve that access, once you have read it
+```
+
+While working on the plugin: `make check` (validate, check the page, run the tests), `make watch`
+(live logs and reloads), `make logs`, `make reload`, `make open`, `make unload`. Pass
+`ORCA=<path>` if the `orca` command is not in the usual place.
+
 ## Develop locally
 
 Orca must be running.
@@ -163,8 +187,13 @@ Then open the **Board** panel from Orca's sidebar.
 It runs a background worker (`trusted-worker`), because only a worker may list workspaces.
 That worker runs with your user account's access. It reads workspace names, branches, paths
 and agent status, opens workspaces, creates workspaces and starts agents when you press
-**Start** or **Fix it**, shows desktop notifications, and stores its boards and settings in the
-plugin's own storage.
+**Start** or **Fix it**, shows desktop notifications, reads the latest output of a workspace's terminals for the card
+drawer, types into a terminal only when you press **Send** in the drawer, and stores its boards,
+settings and card history in the plugin's own storage.
+
+**Reply** types exactly the one line you wrote, into a terminal of that card's workspace (the
+plugin checks it belongs there), and only when you press **Send**. Control keys such as Escape are
+dropped, not sent. Each reply is recorded in the card's history.
 
 **Fix it** quotes review comments into the agent's prompt, and anyone who can comment on a pull
 or merge request can write one. To keep a stranger's comment from steering the agent:
@@ -191,6 +220,7 @@ node --test test/board-state.test.mjs
 ## Files
 
 - `orca-plugin.json`: manifest
+- `Makefile`: setup, sign-in and development commands
 - `worker/main.mjs`: talks to Orca, stores boards, answers the panel
 - `worker/board-state.mjs`: board rules (placement, auto-review, cleanup), shared with the panel
 - `worker/task-details.mjs`: task fields, readiness, prompt template filling
@@ -198,4 +228,5 @@ node --test test/board-state.test.mjs
 - `worker/feedback.mjs`: review comments (with author trust) and failing checks for **Fix it**
 - `worker/fix-prompt.mjs`: the fenced, cleaned **Fix it** prompt
 - `worker/pr-status.mjs`, `mr-status.mjs`, `review-status.mjs`, `cli.mjs`: pull and merge request status
-- `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`: the board
+- `worker/activity.mjs`: card history and what goes into it
+- `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`, `card-drawer.js`: the board

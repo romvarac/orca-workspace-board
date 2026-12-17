@@ -127,3 +127,22 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .comments .who { font-weight: 600; }
 .comments .badge { font-size: 11px; color: #f5b83d; margin-left: 6px; }
 .comments .text { display: block; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin-top: 2px; }
+
+/* Time in column. */
+.incol { font-size: 11px; color: var(--muted); }
+.incol.slow { color: #f5b83d; }
+.incol.stuck { color: #ff8a8a; font-weight: 600; }
+
+/* Card drawer. */
+.dialog.wide { width: min(760px, 100%); }
+.drawer-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.drawer-head p { margin: 2px 0 0; }
+.dialog h3 { font-size: 13px; margin: 10px 0 6px; }
+.agents, .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.agents li { display: flex; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+.agents li .title { flex: 1; overflow-wrap: anywhere; }
+.output { margin: 0; max-height: 280px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: 12px/1.4 var(--orca-font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+#cReplyForm input#cReply { flex: 1; min-width: 160px; }
+#cReplyBox.needs { border: 1px solid #ff8a8a; border-radius: 8px; padding: 0 8px 8px; }
+.history li { display: flex; gap: 10px; font-size: 12px; }
+.history time { color: var(--muted); min-width: 92px; }

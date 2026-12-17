@@ -366,3 +366,45 @@ test('hostile fields are cleaned before they reach the prompt', () => {
   assert.ok(long.length <= 8000)
   assert.equal(long.split('\n').filter((l) => l === 'MARK').length, 2)
 })
+
+import { activityChanges, addEntry, carryActivity, pruneActivity } from '../worker/activity.mjs'
+import { moveCard } from '../worker/board-state.mjs'
+
+test('moving a card records when and why', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B' }] })
+  const board = state.boards[0]
+  assert.equal(moveCard(state, board, 'a', 'in-review', 'agent finished', 100), true)
+  assert.equal(board.placedAt.a, 100)
+  assert.deepEqual(state.activity.a, [{ at: 100, text: 'Moved to In review (agent finished)' }])
+  assert.equal(moveCard(state, board, 'a', 'in-review', 'again', 200), false)
+  assert.equal(state.activity.a.length, 1)
+})
+
+test('history names the board when there are several, and keeps the newest entries', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'FTB' }, { id: 'c', name: 'Other' }] })
+  moveCard(state, state.boards[0], 'a', 'done', '', 5)
+  assert.equal(state.activity.a[0].text, 'Moved to Done on FTB')
+  for (let i = 0; i < 50; i++) addEntry(state, 'a', `e${i}`, i)
+  assert.equal(state.activity.a.length, 40)
+  assert.equal(state.activity.a.at(-1).text, 'e49')
+})
+
+test('a started task hands its history to its workspace, and old histories are dropped', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B' }] })
+  addEntry(state, 'task-1', 'Task created', 1)
+  addEntry(state, 'ws-1', 'Agent started working', 3)
+  carryActivity(state, 'task-1', 'ws-1')
+  assert.deepEqual(state.activity['ws-1'].map((e) => e.text), ['Task created', 'Agent started working'])
+  assert.equal(state.activity['task-1'], undefined)
+  pruneActivity(state, new Set(), 3 + 31 * 86400000)
+  assert.deepEqual(state.activity, {})
+})
+
+test('agent and review changes become history lines', () => {
+  const before = { a: { state: 'working', prNumber: null, label: null, ciFailing: false, merged: false } }
+  const now = [wsPr('a', 'permission', { kind: 'PR', number: 4, checks: 'failing', label: 'Changes requested', state: 'OPEN' })]
+  assert.deepEqual(activityChanges(before, now).map((c) => c.text), ['Agent needs you', 'PR #4 opened', 'PR #4: CI failing', 'PR #4: changes requested'])
+  assert.deepEqual(activityChanges({}, now), [])
+  const merged = { a: { state: 'done', prNumber: 4, label: 'Approved', ciFailing: false, merged: false } }
+  assert.deepEqual(activityChanges(merged, [wsPr('a', 'done', { kind: 'PR', number: 4, checks: 'none', label: 'Merged', state: 'MERGED' })]).map((c) => c.text), ['PR #4 merged'])
+})

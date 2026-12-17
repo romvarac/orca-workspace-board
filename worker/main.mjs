@@ -11,6 +11,7 @@ import {
   archiveRemoved,
   cleanTaskTitle,
   makeBoard,
+  moveCard,
   newId,
   normalizeState,
   pruneDone,
@@ -21,6 +22,7 @@ import { canCheck, knownTool, providerOf, readReview } from './review-status.mjs
 import { defaultPicks, readFeedback } from './feedback.mjs'
 import { cleanTaskDetails, readiness } from './task-details.mjs'
 import { diffAlerts, statusBarFor, workspaceToOpen } from './alerts.mjs'
+import { activityChanges, addEntry, carryActivity, pruneActivity } from './activity.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
@@ -76,12 +78,17 @@ export default async function activate(orca) {
       pruneDone(s)
       applyAgentStarts(s, workspaces, starts)
       applyAutoReview(s, workspaces)
-      if (!truncated) pruneGone(s, workspaces)
+      if (!truncated) {
+        pruneGone(s, workspaces)
+        const live = new Set([...workspaces.map((w) => w.id), ...s.tasks.map((t) => t.id), ...s.done.map((d) => d.workspaceId)])
+        pruneActivity(s, live)
+      }
       return s
     }, false)
     lastList = workspaces
     void pollPrs()
-    const { lastSeen, ...forPanel } = state
+    // History is fetched per card by the drawer; the whole log could pass the 1 MiB answer cap.
+    const { lastSeen, activity, ...forPanel } = state
     const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
     void announce(withPr)
     return { ...forPanel, workspaces: withPr, truncated, tools }
@@ -98,8 +105,12 @@ export default async function activate(orca) {
         ci: (await orca.settings.get('notifyCi')) !== false,
         review: (await orca.settings.get('notifyReview')) !== false
       }
+      const changes = activityChanges(alertMemory, withPr)
       const { alerts, next } = diffAlerts(alertMemory, withPr, prefs)
       alertMemory = next
+      if (changes.length) {
+        await withState((s) => { for (const c of changes) addEntry(s, c.id, c.text) })
+      }
       for (const alert of alerts) await orca.host.call('notifications.show', alert)
       if (orca.host.has('statusBar.update')) {
         await orca.host.call('statusBar.update', { id: 'board-status', ...statusBarFor(withPr) })
@@ -193,9 +204,13 @@ export default async function activate(orca) {
       if (!hasColumn(board, col)) throw Object.assign(new Error('Unknown column'), { code: 'invalid_params' })
       if (kind === 'task') {
         const task = state.tasks.find((t) => t.id === cardId && t.boardId === boardId)
-        if (task) task.col = col
+        if (task && task.col !== col) {
+          task.col = col
+          task.movedAt = Date.now()
+          addEntry(state, task.id, `Moved to ${board.columns.find((c) => c.id === col)?.name ?? col}`)
+        }
       } else if (typeof cardId === 'string') {
-        board.place[cardId] = col
+        moveCard(state, board, cardId, col)
       }
       return { ok: true }
     })
@@ -242,7 +257,9 @@ export default async function activate(orca) {
       const clean = cleanTaskTitle(title)
       if (!clean) throw Object.assign(new Error('A task needs a title'), { code: 'invalid_params' })
       if (state.tasks.length >= MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
-      state.tasks.push({ id: newId('task'), boardId, title: clean, col: board.columns[0].id, createdAt: Date.now() })
+      const task = { id: newId('task'), boardId, title: clean, col: board.columns[0].id, createdAt: Date.now(), movedAt: Date.now() }
+      state.tasks.push(task)
+      addEntry(state, task.id, 'Task created')
       return { ok: true }
     })
   )
@@ -261,6 +278,7 @@ export default async function activate(orca) {
       const cleanTitle = cleanTaskTitle(title)
       if (cleanTitle) task.title = cleanTitle
       Object.assign(task, cleanTaskDetails(details))
+      addEntry(state, task.id, 'Details edited')
       return { ok: true }
     })
   )
@@ -307,7 +325,9 @@ export default async function activate(orca) {
       const board = findBoard(state, boardId)
       state.tasks = state.tasks.filter((t) => t.id !== taskId)
       if (!board.pinned.includes(workspaceId)) board.pinned.push(workspaceId)
-      if (hasColumn(board, 'in-progress')) board.place[workspaceId] = 'in-progress'
+      carryActivity(state, taskId, workspaceId)
+      addEntry(state, workspaceId, `Started as workspace ${row?.name ?? cleanName} with ${agent}`)
+      if (hasColumn(board, 'in-progress')) moveCard(state, board, workspaceId, 'in-progress', 'task started')
     })
     return { workspaceId }
   })
@@ -338,11 +358,83 @@ export default async function activate(orca) {
     if (!text) throw Object.assign(new Error('The prompt is empty'), { code: 'invalid_params' })
     await orca.host.call('agent.launch', { workspaceId: ws.id, agent, prompt: text })
     await withState((state) => {
+      addEntry(state, ws.id, `Fix it: ${agent} restarted with the review feedback`)
       for (const board of state.boards) {
-        if (belongsTo(board, ws) && board.columns.some((c) => c.id === 'in-progress')) board.place[ws.id] = 'in-progress'
+        if (belongsTo(board, ws) && board.columns.some((c) => c.id === 'in-progress')) moveCard(state, board, ws.id, 'in-progress', 'Fix it')
       }
     })
     return { ok: true }
+  })
+
+  // Card drawer: a workspace's agents, its terminals' latest output, and its history.
+  const OUTPUT_LINES = 80
+  const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
+  // Agents that wait for a person first, then working ones: the terminal the drawer shows first.
+  const AGENT_ORDER = { blocked: 0, waiting: 1, working: 2, done: 3 }
+
+  const terminalsOf = async (workspaceId) => (await orca.host.call('terminal.list', { workspaceId })).terminals
+  async function agentsOf(workspaceId) {
+    // `workspaceId` on agents.list arrived in host API 1.10; older Orca shows no agent list.
+    if (!orca.host.has('agents.list') || (orca.api?.minor ?? 0) < 10) return []
+    try {
+      return (await orca.host.call('agents.list', { workspaceId })).agents
+    } catch {
+      return []
+    }
+  }
+  async function terminalOf(workspaceId, terminalId) {
+    const terminals = await terminalsOf(workspaceId)
+    if (!terminals.some((t) => t.id === terminalId)) {
+      throw Object.assign(new Error('That terminal is not in this workspace'), { code: 'invalid_params' })
+    }
+    return terminalId
+  }
+  const readOutput = async (terminalId) => (await orca.host.call('terminal.read', { terminalId, maxLines: OUTPUT_LINES })).lines
+
+  orca.panels.handle('card.details', async ({ workspaceId }) => {
+    const [terminals, agents] = await Promise.all([terminalsOf(workspaceId), agentsOf(workspaceId)])
+    const ordered = [...agents].filter((a) => a.terminalId).sort((x, y) => (AGENT_ORDER[x.state] ?? 9) - (AGENT_ORDER[y.state] ?? 9))
+    const terminalId = ordered[0]?.terminalId ?? terminals[0]?.id ?? null
+    const output = terminalId ? await readOutput(terminalId).catch(() => []) : []
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    return {
+      terminals,
+      agents: agents.map((a) => ({ terminalId: a.terminalId, title: a.title, agent: a.agent, state: a.state, since: a.stateStartedAt, resumable: !!a.sessionId && RESUMABLE.has(a.agent) && a.state === 'done', sessionId: a.sessionId ?? null })),
+      terminalId,
+      output,
+      entries: [...(state.activity[workspaceId] ?? [])].reverse()
+    }
+  })
+
+  orca.panels.handle('card.output', async ({ workspaceId, terminalId }) => ({ output: await readOutput(await terminalOf(workspaceId, terminalId)) }))
+
+  orca.panels.handle('card.resume', async ({ workspaceId, sessionId }) => {
+    const agent = (await agentsOf(workspaceId)).find((a) => a.sessionId === sessionId)
+    if (!agent || !RESUMABLE.has(agent.agent)) throw Object.assign(new Error('That agent session cannot be resumed here'), { code: 'invalid_params' })
+    const result = await orca.host.call('agent.resume', { workspaceId, agent: agent.agent, sessionId })
+    await withState((state) => addEntry(state, workspaceId, `Resumed ${agent.agent}${agent.title ? `: ${agent.title}` : ''}`))
+    return result
+  })
+
+  // Reply from the board: types what the person wrote into one of this workspace's terminals, as
+  // if they typed it there. Only from a Send click in the panel; never on its own.
+  const REPLY_MAX = 2000
+  orca.panels.handle('card.reply', async ({ workspaceId, terminalId, text, enter }) => {
+    const id = await terminalOf(workspaceId, terminalId)
+    // One line: control characters (Escape sequences, a stray Enter) are dropped, not sent.
+    const line = String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, REPLY_MAX)
+    const pressEnter = enter !== false
+    if (!line && !pressEnter) throw Object.assign(new Error('Nothing to send'), { code: 'invalid_params' })
+    const { accepted } = await orca.host.call('terminal.sendText', { terminalId: id, text: line, enter: pressEnter })
+    if (!accepted) throw Object.assign(new Error('The terminal did not take the text'), { code: 'action_failed' })
+    const shown = line ? `"${line.length > 60 ? `${line.slice(0, 60)}…` : line}"` : 'Enter'
+    await withState((state) => addEntry(state, workspaceId, `You replied: ${shown}`))
+    return { ok: true }
+  })
+
+  orca.panels.handle('card.activity', async ({ cardId }) => {
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    return { entries: [...(state.activity[cardId] ?? [])].reverse() }
   })
 
   orca.panels.handle('workspace.open', async ({ workspaceId }) => {

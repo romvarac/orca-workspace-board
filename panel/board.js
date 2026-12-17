@@ -1,6 +1,7 @@
 import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor, doneColumn, workspaceNameFor } from '../worker/board-state.mjs'
 import { DEFAULT_PROMPT_TEMPLATE, fillPrompt, readiness } from '../worker/task-details.mjs'
 import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
+import { closeCardDrawer, openCardDrawer, updateCardDrawer } from './card-drawer.js'
 import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '../worker/fix-prompt.mjs'
 
 {
@@ -52,6 +53,7 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
       if (!data.boards.some((b) => b.id === boardId)) boardId = data.boards[0]?.id
       showError(null)
       render()
+      updateCardDrawer(data.workspaces.find((w) => w.id === drawerId))
     } catch (error) {
       $('summary').textContent = 'Could not load workspaces'
       showError(error)
@@ -157,6 +159,48 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     return row
   }
 
+  // How long a card has sat in its column; middle columns turn amber after a day, red after three.
+  const DAY_MS = 86400000
+  function inColumn(b, colIndex, since) {
+    if (!since) return null
+    const middle = colIndex > 0 && colIndex < b.columns.length - 1
+    const age = Date.now() - since
+    const when = ago(since)
+    const span = el('span', 'incol', when === 'now' ? 'just moved' : `in column ${when.replace(' ago', '')}`)
+    if (middle && age > 3 * DAY_MS) span.classList.add('stuck')
+    else if (middle && age > DAY_MS) span.classList.add('slow')
+    span.title = new Date(since).toLocaleString()
+    return span
+  }
+
+  // The workspace drawer: agents, latest output, reply, history.
+  let drawerId = null
+  function openButton(ws) {
+    const open = el('button', 'open primary', 'Open')
+    open.type = 'button'
+    open.title = 'Show this workspace in Orca'
+    open.onclick = (e) => { e.stopPropagation(); act('workspace.open', { workspaceId: ws.id }) }
+    return open
+  }
+  function openDrawer(ws, focusReply = false) {
+    drawerId = ws.id
+    openCardDrawer(ws, {
+      request,
+      showError,
+      prRow,
+      extraActions: (w) => {
+        const buttons = [openButton(w)]
+        if (needsFix(w.pr) && canFix(w)) {
+          const fix = el('button', null, 'Fix it')
+          fix.type = 'button'
+          fix.onclick = () => { closeCardDrawer(); openFix(w) }
+          buttons.push(fix)
+        }
+        return buttons
+      }
+    }, focusReply)
+  }
+
   function wsCard(b, ws, colIndex) {
     const card = el('article', 'card')
     card.draggable = true
@@ -175,6 +219,8 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     const state = ws.status?.state ?? 'none'
     row.append(el('span', `chip ${state}`, STATUS_LABEL[state] ?? 'Idle'))
     if (ws.hostId && ws.hostId !== 'local') row.append(el('span', 'tag', ws.hostId.replace(/^ssh:/, 'SSH · ').replace(/^runtime:/, 'Remote · ')))
+    const sat = inColumn(b, colIndex, b.placedAt?.[ws.id])
+    if (sat) row.append(sat)
     row.append(el('span', 'when', ago(ws.status?.lastActivityAt)))
     const acts = moveButtons(b, colIndex, ws.id, 'ws')
     const manual = data.boards.filter((x) => x.source.kind === 'manual' && x.id !== b.id)
@@ -203,14 +249,19 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
       fix.onclick = (e) => { e.stopPropagation(); openFix(ws) }
       acts.append(fix)
     }
-    const open = el('button', 'open primary', 'Open')
-    open.type = 'button'
-    open.onclick = (e) => { e.stopPropagation(); act('workspace.open', { workspaceId: ws.id }) }
-    acts.append(open)
+    if (ws.status?.state === 'permission') {
+      const reply = el('button', null, 'Reply')
+      reply.type = 'button'
+      reply.title = "Answer the agent's question from the board"
+      reply.onclick = (e) => { e.stopPropagation(); openDrawer(ws, true) }
+      acts.append(reply)
+    }
+    acts.append(openButton(ws))
     const prLine = ws.pr ? prRow(ws.pr) : null
     card.append(...[top, meta, row, prLine, acts].filter(Boolean))
-    card.ondblclick = () => act('workspace.open', { workspaceId: ws.id })
-    card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) act('workspace.open', { workspaceId: ws.id }) }
+    // Clicking a card opens its drawer; buttons on the card stop the click before it gets here.
+    card.onclick = () => openDrawer(ws)
+    card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) openDrawer(ws) }
     return card
   }
 
@@ -228,7 +279,9 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
     if (t.checklist?.length) {
       row.append(el('span', 'progress', `${t.checklist.filter((c) => c.done).length}/${t.checklist.length} steps`))
     }
-    row.append(el('span', 'when', ago(t.createdAt)))
+    const sat = inColumn(b, colIndex, t.movedAt)
+    if (sat) row.append(sat)
+    else row.append(el('span', 'when', ago(t.createdAt)))
     const acts = moveButtons(b, colIndex, t.id, 'task')
     const del = el('button', null, 'Delete')
     del.type = 'button'
