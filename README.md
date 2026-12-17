@@ -7,9 +7,66 @@ Jira-style boards of your Orca workspaces.
 - Several boards as tabs. Each board picks its workspaces by branch prefix, by project, by hand, or all.
 - Drag cards between columns, or use the ‹ › buttons. Double-click or Open shows the workspace.
 - Task cards for work that has no workspace yet.
+- Full-width tab: **+ → New Workspace Board** in Orca's tab bar (or the command palette) opens the board in the main area.
 - When an agent finishes in a card that sits in In progress, the card moves to In review (per board).
 
-## Try it locally
+## Install
+
+Needs Orca 1.4.259 or later.
+
+1. In Orca, open **Settings → Plugins**. If plugins are off, select **Turn on plugins**.
+2. Choose **Add plugin → From a Git URL…** and paste:
+
+   ```
+   https://github.com/romvarac/orca-workspace-board#v0.2.0
+   ```
+
+3. Select **Continue**, check that the version is `0.2.0`, then **Install**.
+4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
+5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
+   open workspace, so add a repo and open a workspace first if you have none.
+
+From the command line instead (Orca must be running):
+
+```sh
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.2.0"
+# It prints the access and an approval code; run it again with --approve <code>.
+```
+
+### First steps
+
+- The board starts with one board, **All workspaces**, showing every workspace.
+- **+ New board** makes a board for a team or feature: pick workspaces by branch prefix
+  (such as `feat/`), by project, or by hand.
+- **⋯** edits the current board: its name, which workspaces show, and its columns, one per line.
+  Add `| 3` after a column name to limit it to 3 cards, such as `In progress | 3`.
+- For more room, open the board as a tab: **+ → New Workspace Board** in the tab bar. Any
+  `.orcaboard` file also opens as the board; the file only opens it, the boards are stored by the plugin.
+- Start an agent in a workspace and its card moves to **In progress**. When the agent finishes,
+  the card moves to **In review** (turn this off per board under **⋯**).
+
+### Updates
+
+New versions are published as tags (`v0.1.1`, `v0.2.0`, …). Orca updates plugins
+automatically unless you turned that off in the **⋯** menu of **Settings → Plugins**. To review
+each update yourself, turn it off and use **Updates** in **Settings → Plugins**.
+
+Your boards and card positions are kept across updates.
+
+### Remove
+
+**Settings → Plugins → Installed →** the plugin's **⋯ → Remove…**
+
+### Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| No **Board** entry in the sidebar | Open a workspace first; panels only show beside one. Check the plugin's switch is on under **Settings → Plugins → Installed**. |
+| "No readable orca-plugin.json was found" when adding from a folder | Use the full path, such as `/Users/you/code/orca-workspace-board`. The box does not understand `~` and needs the folder, not the file. |
+| A card's status never changes | Start agents from Orca's agent picker, not by typing the command in a terminal, so Orca can track them. |
+| Something else | Run `orca plugin logs <plugin-key>` (`orca plugin list` shows the key) and share the output. |
+
+## Develop locally
 
 Orca must be running.
 

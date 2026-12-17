@@ -88,3 +88,7 @@ legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
 .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .actions { display: flex; gap: 6px; margin-top: 8px; }
 .spacer { flex: 1; }
+
+/* Full-width tab: more room, so a little more air around the board. */
+body.tab { padding: 4px 20px 20px; }
+body.tab #board { grid-auto-columns: minmax(220px, 1fr); }

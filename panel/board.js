@@ -369,7 +369,22 @@ import { FACTORY_COLUMNS as FACTORY, belongsTo, columnFor } from '../worker/boar
   narrow = narrowQuery.matches
   narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
 
-  orca.plugin.on('board.changed', () => { if ($('dialog').hidden) load() })
-  setInterval(() => { if ($('dialog').hidden && !dragged) load() }, POLL_MS)
+  const reload = () => { if ($('dialog').hidden && !dragged) load() }
+  orca.plugin.on('board.changed', reload)
+
+  // In a tab the page is a custom editor for an .orcaboard file. The file only opens the board
+  // (boards live in plugin storage), but Orca expects the editor to ask for its document.
+  // The worker's redraw posts reach sidebar panels only, so a tab follows the events itself.
+  if ('document' in orca) {
+    document.body.classList.add('tab')
+    orca.document.get().catch((error) => showError(error))
+    let pending = null
+    const soon = () => { clearTimeout(pending); pending = setTimeout(reload, 500) }
+    for (const event of ['agent.status.changed', 'workspace.created', 'workspace.removed']) {
+      orca.on(event, soon)
+    }
+  }
+
+  setInterval(reload, POLL_MS)
   load()
 }
