@@ -388,12 +388,12 @@ test('splitting a task turns its chosen steps into tasks, chained when asked', a
   const big = { ...readyTask('t1', 'Payments'), priority: 'high', labels: ['pay'], due: '2026-12-31',
     checklist: [{ text: 'Add Stripe client', done: false }, { text: 'Webhook handler', done: false }, { text: 'Docs', done: true }] }
   const { worker, saved } = await mount({ storage: storageWith({}, [big]), results: { 'workspace.list': { workspaces: [], truncated: false } } })
-  const { taskIds } = await worker.request('task.split', { taskId: 't1', steps: ['Add Stripe client', 'Webhook handler'], chain: true })
+  const { taskIds } = await worker.request('task.split', { taskId: 't1', chain: true })
   const [first, second] = taskIds.map((id) => saved().tasks.find((t) => t.id === id))
   assert.deepEqual([first.title, first.priority, first.labels, first.due, first.blockedBy], ['Add Stripe client', 'high', ['pay'], '2026-12-31', []])
   assert.deepEqual([second.title, second.blockedBy], ['Webhook handler', [first.id]])
   assert.deepEqual(saved().tasks.find((t) => t.id === 't1').checklist.map((c) => c.text), ['Docs'])
-  await assert.rejects(worker.request('task.split', { taskId: 't1', steps: ['nope'] }), /at least one checklist step/)
+  await assert.rejects(worker.request('task.split', { taskId: 't1' }), /no open checklist steps/)
   await worker.deactivate()
 })
 
@@ -401,5 +401,23 @@ test('search everything answers with each card\'s board name', async () => {
   const { worker } = await mount({ storage: storageWith({ name: 'Mine' }, [{ ...readyTask('t1', 'Payments'), description: 'Stripe webhook retries' }]), results: { 'workspace.list': { workspaces: [], truncated: false } } })
   const [hit] = await worker.request('search.all', { query: 'webhook' })
   assert.deepEqual([hit.name, hit.where, hit.boardName], ['Payments', 'description', 'Mine'])
+  await worker.deactivate()
+})
+
+test('split takes only the open steps, even when a ticked step has the same text', async () => {
+  const task = { ...readyTask('t1', 'Release'), checklist: [{ text: 'Run tests', done: true }, { text: 'Run tests', done: false }, { text: 'Tag it', done: false }] }
+  const { worker, saved } = await mount({ storage: storageWith({}, [task]), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  const { taskIds } = await worker.request('task.split', { taskId: 't1' })
+  assert.deepEqual(taskIds.map((id) => saved().tasks.find((t) => t.id === id).title), ['Run tests', 'Tag it'])
+  assert.deepEqual(saved().tasks.find((t) => t.id === 't1').checklist, [{ text: 'Run tests', done: true }])
+  await worker.deactivate()
+})
+
+test('split works on a step typed with double spaces', async () => {
+  const { worker, saved } = await mount({ storage: storageWith({}, [readyTask('t1', 'Pay')]), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  // The panel saves first; storage squeezes the spaces. The split must still find the step.
+  await worker.request('task.update', { taskId: 't1', checklist: [{ text: 'Add  Stripe client', done: false }] })
+  const { taskIds } = await worker.request('task.split', { taskId: 't1' })
+  assert.equal(saved().tasks.find((t) => t.id === taskIds[0]).title, 'Add Stripe client')
   await worker.deactivate()
 })

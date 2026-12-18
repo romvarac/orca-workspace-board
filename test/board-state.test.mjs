@@ -966,3 +966,12 @@ test('search finds cards on every board by title, details, notes and history', (
   assert.equal(found[1].snippet, 'Users on SSO cannot sign in')
   assert.deepEqual(searchCards(state, [], 's'), [])
 })
+
+test('search skips the board\'s own bookkeeping in history, and lists history after other fields', () => {
+  const tasks = Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, boardId: 'a', title: `Task ${i}` }))
+  const activity = Object.fromEntries(tasks.map((t) => [t.id, [{ at: 1, text: 'Task created', kind: 'created' }, { at: 2, text: 'Moved to Done', kind: 'moved' }]]))
+  activity.t5.push({ at: 3, text: 'Reply: please retry the redeploy', kind: 'reply' })
+  const state = normalizeState({ boards: [{ id: 'a', name: 'A', source: { kind: 'all' } }], tasks, activity })
+  const found = searchCards(state, [{ id: 'w', name: 'site', branch: 'feat/redesign' }], 're')
+  assert.deepEqual(found.map((r) => [r.name, r.where]), [['site', 'branch'], ['Task 5', 'history']])
+})

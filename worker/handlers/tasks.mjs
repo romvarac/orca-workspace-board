@@ -112,16 +112,16 @@ export function installTaskHandlers(ctx) {
     })
   )
 
-  // Split a task: each chosen checklist step becomes its own task in the first column, with the
-  // same priority, labels and due date. With `chain`, each new task waits for the one before.
-  // The steps leave the original task, which stays as it is otherwise.
-  orca.panels.handle('task.split', ({ taskId, steps, chain }) =>
+  // Split a task: each open (unticked) checklist step of the stored task becomes its own task in
+  // the first column, with the same priority, labels and due date. With `chain`, each new task
+  // waits for the one before. The open steps leave the original; ticked steps stay. Steps are
+  // taken from storage, not matched by text, so repeated or re-spaced steps cannot go astray.
+  orca.panels.handle('task.split', ({ taskId, chain }) =>
     withState((state) => {
       const task = state.tasks.find((t) => t.id === taskId)
       if (!task) throw Object.assign(new Error('That task no longer exists'), { code: 'conflict' })
-      const wanted = new Set(Array.isArray(steps) ? steps.map((x) => String(x)) : [])
-      const picked = task.checklist.filter((c) => wanted.has(c.text))
-      if (!picked.length) throw Object.assign(new Error('Pick at least one checklist step to split off'), { code: 'invalid_params' })
+      const picked = task.checklist.filter((c) => !c.done)
+      if (!picked.length) throw Object.assign(new Error('This task has no open checklist steps to split off'), { code: 'invalid_params' })
       if (state.tasks.length + picked.length > MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
       const board = findBoard(state, task.boardId)
       const made = []
@@ -136,7 +136,7 @@ export function installTaskHandlers(ctx) {
         addEntry(state, next.id, `Split from "${task.title}"`, Date.now(), 'created')
         made.push(next)
       }
-      task.checklist = task.checklist.filter((c) => !wanted.has(c.text))
+      task.checklist = task.checklist.filter((c) => c.done)
       addEntry(state, task.id, `Split ${made.length} ${made.length === 1 ? 'step' : 'steps'} into tasks${chain ? ', each waiting for the one before' : ''}`, Date.now(), 'edited')
       return { ok: true, taskIds: made.map((t) => t.id) }
     })

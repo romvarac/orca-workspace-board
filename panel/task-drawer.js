@@ -132,8 +132,7 @@ export function fillFromTemplate(template) {
 // task in the first column, and closes.
 async function splitSteps() {
   if (!current?.notesDeps) return
-  const steps = current.checklist.filter((c) => !c.done).map((c) => c.text)
-  if (!steps.length) return
+  if (!current.checklist.some((c) => !c.done)) return
   const deps = current.notesDeps
   const taskId = current.task.id
   const chain = $('tSplitChain').checked
@@ -144,7 +143,7 @@ async function splitSteps() {
       if (current) $('tSplit').disabled = false
       return
     }
-    await deps.request('task.split', { taskId, steps, chain })
+    await deps.request('task.split', { taskId, chain })
     close()
     await deps.reload()
   } catch (error) {

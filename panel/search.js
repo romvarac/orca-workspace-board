@@ -23,13 +23,19 @@ export function installSearch(openResult) {
     const ticket = ++asked
     if (query.length < 2) return hide()
     let results
+    let failure = null
     try {
       results = await request('search.all', { query })
-    } catch {
-      return hide()
+    } catch (error) {
+      failure = error
     }
-    if (ticket !== asked) return // a newer search is on its way
+    if (ticket !== asked) return // a newer search is on its way; its answer wins
     list.textContent = ''
+    if (failure) {
+      list.append(el('li', 'muted', `Search failed: ${failure?.message ?? 'unknown error'}. Try again.`))
+      list.hidden = false
+      return
+    }
     if (!results.length) list.append(el('li', 'muted', 'No card on any board matches.'))
     for (const r of results) {
       const li = el('li')

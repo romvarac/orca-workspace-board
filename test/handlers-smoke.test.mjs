@@ -38,7 +38,7 @@ test('every panel request runs without a missing name or method', async () => {
     ['backup.info', {}],
     ['backup.days', {}],
     ['search.all', { query: 'login' }],
-    ['task.split', { taskId: 't', steps: ['x'] }],
+    ['task.split', { taskId: 't' }],
     ['card.note', { cardId: 't', text: 'n' }],
     ['card.due', { cardId: 't', due: '2026-12-24' }],
     ['card.noteDelete', { cardId: 't', noteId: 'none' }],

@@ -3,6 +3,10 @@
 import { belongsTo } from './board-state.mjs'
 
 export const MAX_RESULTS = 30
+// History the board writes about itself ("Task created", "Moved to Done", "Agent working"): it
+// is on nearly every card, so searching it would match everything. Notes, replies, PRs, reviews,
+// merges, failures and starts are still searched.
+const BOOKKEEPING = new Set(['created', 'edited', 'moved', 'restored', 'agent-working', 'agent-finished', 'ci-passing'])
 const SNIPPET = 90
 
 // A short piece of `text` around the first match, with … where it was cut.
@@ -24,7 +28,7 @@ export function searchCards(state, workspaces, query) {
   if (q.length < 2) return []
   const results = []
   const firstMatch = (fields) => fields.find(([, text]) => String(text ?? '').toLowerCase().includes(q))
-  const history = (id) => (state.activity[id] ?? []).map((e) => ['history', e.text])
+  const history = (id) => (state.activity[id] ?? []).filter((e) => !BOOKKEEPING.has(e.kind)).map((e) => ['history', e.text])
   const notes = (list) => (list ?? []).map((n) => ['note', n.text])
 
   for (const t of state.tasks) {
@@ -42,6 +46,7 @@ export function searchCards(state, workspaces, query) {
     const hit = firstMatch([['title', d.name], ['branch', d.branch], ['project', d.project], ...notes(d.notes), ...history(d.workspaceId)])
     if (hit) results.push({ kind: 'removed', id: d.id, boardId: d.boardId, name: d.name, where: hit[0], snippet: snippet(hit[1], q) })
   }
-  const rank = (r) => (r.where === 'title' ? 0 : 1)
+  // Titles first, history last, so a word in an old event never pushes out a real match.
+  const rank = (r) => (r.where === 'title' ? 0 : r.where === 'history' ? 2 : 1)
   return results.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_RESULTS)
 }
