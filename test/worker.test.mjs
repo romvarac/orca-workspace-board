@@ -383,3 +383,23 @@ test('the morning digest is sent once a day when its time has passed, and never 
   assert.equal(again.host.callsOf('notifications.show').length, 0)
   await again.worker.deactivate()
 })
+
+test('splitting a task turns its chosen steps into tasks, chained when asked', async () => {
+  const big = { ...readyTask('t1', 'Payments'), priority: 'high', labels: ['pay'], due: '2026-12-31',
+    checklist: [{ text: 'Add Stripe client', done: false }, { text: 'Webhook handler', done: false }, { text: 'Docs', done: true }] }
+  const { worker, saved } = await mount({ storage: storageWith({}, [big]), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  const { taskIds } = await worker.request('task.split', { taskId: 't1', steps: ['Add Stripe client', 'Webhook handler'], chain: true })
+  const [first, second] = taskIds.map((id) => saved().tasks.find((t) => t.id === id))
+  assert.deepEqual([first.title, first.priority, first.labels, first.due, first.blockedBy], ['Add Stripe client', 'high', ['pay'], '2026-12-31', []])
+  assert.deepEqual([second.title, second.blockedBy], ['Webhook handler', [first.id]])
+  assert.deepEqual(saved().tasks.find((t) => t.id === 't1').checklist.map((c) => c.text), ['Docs'])
+  await assert.rejects(worker.request('task.split', { taskId: 't1', steps: ['nope'] }), /at least one checklist step/)
+  await worker.deactivate()
+})
+
+test('search everything answers with each card\'s board name', async () => {
+  const { worker } = await mount({ storage: storageWith({ name: 'Mine' }, [{ ...readyTask('t1', 'Payments'), description: 'Stripe webhook retries' }]), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  const [hit] = await worker.request('search.all', { query: 'webhook' })
+  assert.deepEqual([hit.name, hit.where, hit.boardName], ['Payments', 'description', 'Mine'])
+  await worker.deactivate()
+})

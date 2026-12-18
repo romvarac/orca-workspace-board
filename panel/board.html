@@ -14,7 +14,10 @@
     <span id="pilot" class="pilot" hidden></span>
   </div>
   <div class="tools">
-    <input id="search" type="search" placeholder="Search workspaces" aria-label="Search workspaces">
+    <div class="search-wrap">
+      <input id="search" type="search" placeholder="Search all boards" aria-label="Search all boards" autocomplete="off">
+      <ul id="searchResults" class="search-results" hidden aria-label="Matching cards on every board"></ul>
+    </div>
     <select id="project" aria-label="Project"><option value="">All projects</option></select>
     <select id="label" aria-label="Label"><option value="">All labels</option></select>
     <select id="priority" aria-label="Task priority">
@@ -182,6 +185,10 @@
       <legend>Checklist</legend>
       <ul id="tChecklist" class="checklist"></ul>
       <input id="tNewStep" placeholder="Add a step, then Enter" maxlength="200" aria-label="New checklist step">
+      <div class="row-buttons">
+        <button id="tSplit" type="button">Split open steps into tasks</button>
+        <label class="check"><input id="tSplitChain" type="checkbox"> each waits for the one before</label>
+      </div>
     </fieldset>
     <fieldset>
       <legend>Notes (saved as you add them)</legend>

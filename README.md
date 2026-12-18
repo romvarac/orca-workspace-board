@@ -14,10 +14,10 @@ You need Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.20.0
+   https://github.com/romvarac/orca-workspace-board#v0.21.0
    ```
 
-3. Select **Continue**, check that the version is `0.20.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.21.0`, then **Install**.
 4. Read the access it asks for (see [What it can access](#what-it-can-access)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar.
 
@@ -26,7 +26,7 @@ Plugin panels only show next to an open workspace, so open one first.
 Or from a terminal, while Orca is running:
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.20.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.21.0"
 # It prints the access it needs and an approval code. Run it again with --approve <code>.
 ```
 
@@ -65,6 +65,9 @@ Or from a terminal, while Orca is running:
 - **Priority**: High, Medium or Low. Columns sort by priority, and you can filter on it.
 - **Labels**: tag tasks, then filter on a label.
 - **Blocked by**: a task can wait for other cards. It can't start until they are done.
+- **Split a task**: in **Details**, **Split open steps into tasks** turns each unticked checklist
+  step into its own task, with the same priority, labels and due date. Tick "each waits for the
+  one before" to chain them.
 - **Due dates**: give a task a due date. Cards show "Due Fri", "Due today" or "Overdue 2d".
   Overdue and due-today cards appear in Needs attention, the Standup lists what is due, and
   Autopilot takes the soonest due task first. Starting a task keeps its due date on the workspace.
@@ -123,6 +126,9 @@ Or from a terminal, while Orca is running:
 
 - **Needs attention**: the first tab lists everything waiting on you, across all boards, with
   the action for each.
+- **Search everything**: type in the search box (or press `/`) to see matching cards on every
+  board, found by title, description, criteria, checklist, notes, labels, branch or history. Pick
+  one to jump to its board and open it. The box still filters the board you are on.
 - **Quick filters**: needs you, CI failing, no PR yet, stuck, blocked, high priority.
 - **Standup**: a short summary of the last day, 3 days or week, ready to paste.
 - **Stats**: cards finished per week, cycle time, time in each column, Autopilot results and tokens.
@@ -157,7 +163,7 @@ Press `?` on the board to see them. They're off while you type in a field.
 | `s` / `r` / `f` / `m` | Start / Reply / Fix it / Merge |
 | `o` | show the workspace in Orca |
 | `n` | new task |
-| `/` | search |
+| `/` | search all boards |
 | `g` then `a` | Needs attention |
 | `u` | undo |
 

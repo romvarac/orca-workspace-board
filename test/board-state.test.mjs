@@ -946,3 +946,23 @@ test('the digest counts what waits, most urgent names first', () => {
   })
   assert.equal(buildDigest({ boards: [board], tasks: [], workspaces: [], cardMeta: {} }, now).title, 'Board: nothing waiting on you')
 })
+
+import { searchCards } from '../worker/search.mjs'
+
+test('search finds cards on every board by title, details, notes and history', () => {
+  const state = normalizeState({
+    boards: [{ id: 'a', name: 'A', source: { kind: 'all' } }, { id: 'b', name: 'B' }],
+    tasks: [
+      { id: 't1', boardId: 'a', title: 'Fix login', description: 'Users on SSO cannot sign in' },
+      { id: 't2', boardId: 'b', title: 'Billing', notes: [{ id: 'n', text: 'Ask Ana about SSO refunds', at: 1 }] },
+      { id: 't3', boardId: 'b', title: 'SSO settings page' }
+    ],
+    activity: { w1: [{ at: 1, text: 'Note: SSO token expiry', kind: 'note' }] }
+  })
+  const found = searchCards(state, [{ id: 'w1', name: 'auth-refactor', branch: 'feat/auth' }], 'sso')
+  assert.deepEqual(found.map((r) => [r.name, r.where, r.boardId]), [
+    ['SSO settings page', 'title', 'b'], ['Fix login', 'description', 'a'], ['Billing', 'note', 'b'], ['auth-refactor', 'history', 'a']
+  ])
+  assert.equal(found[1].snippet, 'Users on SSO cannot sign in')
+  assert.deepEqual(searchCards(state, [], 's'), [])
+})

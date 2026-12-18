@@ -24,6 +24,7 @@ import { findTemplate } from '../worker/templates.mjs'
 import { formatTokens } from '../worker/usage.mjs'
 import { offerUndo, undoLast } from './undo.js'
 import { closable } from './overlay.js'
+import { installSearch } from './search.js'
 
 {
   const POLL_MS = 30000
@@ -591,7 +592,8 @@ import { closable } from './overlay.js'
     openTaskDrawer(t, (fields) => act('task.update', fields), blockerChoices(t), {
       request,
       fail: showError,
-      latestNotes: async (id) => { await load(); return data.tasks.find((x) => x.id === id)?.notes ?? [] }
+      latestNotes: async (id) => { await load(); return data.tasks.find((x) => x.id === id)?.notes ?? [] },
+      reload: load
     })
     drawTemplatePicker()
   }
@@ -688,6 +690,23 @@ import { closable } from './overlay.js'
   }
 
   $('search').addEventListener('input', () => { if (boardId === ATTENTION) return renderAttention(); const b = board(); if (b) renderColumns(b) })
+  // A search result goes to its board and opens the card. The box is cleared so the card is not
+  // filtered out by a word it matched only in its details; a Removed record keeps its name there,
+  // so it stays in view even when archived.
+  installSearch((r) => {
+    if (!data.boards.some((b) => b.id === r.boardId)) return
+    boardId = r.boardId
+    store.set('board', boardId)
+    $('search').value = r.kind === 'removed' ? r.name : ''
+    render()
+    if (r.kind === 'task') {
+      const task = data.tasks.find((t) => t.id === r.id)
+      if (task) editTask(task)
+    } else if (r.kind === 'workspace') {
+      const ws = data.workspaces.find((w) => w.id === r.id)
+      if (ws) openDrawer(ws)
+    }
+  })
   $('project').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
   $('priority').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
   $('label').addEventListener('change', () => { store.set('label', $('label').value); render() })

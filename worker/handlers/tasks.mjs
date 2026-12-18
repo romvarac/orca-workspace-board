@@ -6,6 +6,7 @@ import { cleanTaskDetails } from '../task-details.mjs'
 import { addEntry } from '../activity.mjs'
 import { buildStandup } from '../standup.mjs'
 import { buildStats } from '../stats.mjs'
+import { searchCards } from '../search.mjs'
 import { MAX_TEMPLATES, applyTemplate, describeRepeat, dueRepeats, makeTemplate } from '../templates.mjs'
 import { localDay } from '../backup.mjs'
 import { MAX_CARD_META, MAX_NOTES, NOTE_MAX, cleanDue } from '../card-meta.mjs'
@@ -108,6 +109,36 @@ export function installTaskHandlers(ctx) {
       task.due = cleanDue(due)
       addEntry(state, task.id, template ? `Task created from template "${template.name}"` : 'Task created', Date.now(), 'created')
       return { ok: true, taskId: task.id }
+    })
+  )
+
+  // Split a task: each chosen checklist step becomes its own task in the first column, with the
+  // same priority, labels and due date. With `chain`, each new task waits for the one before.
+  // The steps leave the original task, which stays as it is otherwise.
+  orca.panels.handle('task.split', ({ taskId, steps, chain }) =>
+    withState((state) => {
+      const task = state.tasks.find((t) => t.id === taskId)
+      if (!task) throw Object.assign(new Error('That task no longer exists'), { code: 'conflict' })
+      const wanted = new Set(Array.isArray(steps) ? steps.map((x) => String(x)) : [])
+      const picked = task.checklist.filter((c) => wanted.has(c.text))
+      if (!picked.length) throw Object.assign(new Error('Pick at least one checklist step to split off'), { code: 'invalid_params' })
+      if (state.tasks.length + picked.length > MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
+      const board = findBoard(state, task.boardId)
+      const made = []
+      for (const step of picked) {
+        const before = made.at(-1)
+        const next = createTask(state, board, cleanTaskTitle(step.text), null, {
+          priority: task.priority,
+          labels: task.labels,
+          blockedBy: chain && before ? [before.id] : []
+        })
+        next.due = task.due
+        addEntry(state, next.id, `Split from "${task.title}"`, Date.now(), 'created')
+        made.push(next)
+      }
+      task.checklist = task.checklist.filter((c) => !wanted.has(c.text))
+      addEntry(state, task.id, `Split ${made.length} ${made.length === 1 ? 'step' : 'steps'} into tasks${chain ? ', each waiting for the one before' : ''}`, Date.now(), 'edited')
+      return { ok: true, taskIds: made.map((t) => t.id) }
     })
   )
 
@@ -255,6 +286,13 @@ export function installTaskHandlers(ctx) {
     const board = findBoard(state, boardId)
     const live = ctx.lastList.map((w) => ({ ...w, usage: ctx.usage?.get(w.id) ?? null }))
     return buildStats(state, board, live)
+  })
+
+  // Search everything: every board, including details, notes and card history.
+  orca.panels.handle('search.all', async ({ query }) => {
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    const names = new Map(state.boards.map((b) => [b.id, b.name]))
+    return searchCards(state, ctx.lastList, query).map((r) => ({ ...r, boardName: names.get(r.boardId) ?? '' }))
   })
 
   orca.panels.handle('card.activity', async ({ cardId }) => {

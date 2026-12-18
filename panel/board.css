@@ -224,3 +224,13 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 /* Forms: Save and Cancel stay in view while a long form scrolls. */
 form.dialog > .actions { position: sticky; bottom: 0; margin: 4px -16px -16px; padding: 12px 16px; background: var(--orca-popover, #17171b); border-top: 1px solid var(--border); border-radius: 0 0 12px 12px; }
 #bkSection[hidden] { display: none; }
+
+/* Search everything. */
+.search-wrap { position: relative; }
+.search-results { position: absolute; top: calc(100% + 4px); left: 0; z-index: 15; width: min(460px, 90vw); max-height: 360px; overflow-y: auto; list-style: none; margin: 0; padding: 4px; background: var(--orca-popover, #17171b); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.search-results[hidden] { display: none; }
+.search-results li.muted { padding: 8px; }
+.search-results .result { display: flex; flex-wrap: wrap; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; gap: 0 2px; }
+.search-results .result:hover, .search-results .result:focus { background: var(--col); }
+.search-results .result-name { font-weight: 600; }
+.search-results .result-snippet { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }

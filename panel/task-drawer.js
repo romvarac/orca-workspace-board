@@ -29,12 +29,29 @@ function drawChecklist() {
     list.append(li)
   })
   $('tNewStep').disabled = current.checklist.length >= CHECKLIST_MAX
+  const open = current.checklist.filter((c) => !c.done).length
+  $('tSplit').disabled = open === 0 || !current.notesDeps
+  $('tSplit').textContent = open ? `Split ${open} open ${open === 1 ? 'step' : 'steps'} into tasks` : 'Split open steps into tasks'
   drawReadiness()
 }
 
 function drawReadiness() {
   const { ready, missing } = readiness({ description: $('tDescription').value, criteria: $('tCriteria').value })
   $('tReady').textContent = ready ? 'Ready for an agent.' : `Not ready for an agent yet: add ${missing.join(' and ')}.`
+}
+
+function formFields() {
+  return {
+    taskId: current.task.id,
+    title: $('tTitle').value,
+    description: $('tDescription').value,
+    criteria: $('tCriteria').value,
+    checklist: current.checklist,
+    priority: $('tPriority').value,
+    labels: $('tLabels').value,
+    due: $('tDue').value,
+    blockedBy: current.blockedBy
+  }
 }
 
 function close() {
@@ -70,7 +87,8 @@ function drawBlockers() {
 /**
  * Opens the drawer for `task`; `onSave(fields)` stores the edit and returns a promise.
  * `candidates` are the other cards of its board it may wait on: `{ id, name, kind }`.
- * `notesDeps`: request, fail, and latestNotes(taskId) after a reload, for the notes section.
+ * `notesDeps`: request, fail, latestNotes(taskId) after a reload (for the notes section), and
+ * reload() for after a split.
  */
 export function openTaskDrawer(task, onSave, candidates = [], notesDeps = null) {
   current = { task, checklist: (task.checklist ?? []).map((c) => ({ ...c })), blockedBy: [...(task.blockedBy ?? [])], candidates, onSave, notesDeps }
@@ -110,6 +128,31 @@ export function fillFromTemplate(template) {
   drawChecklist()
 }
 
+// Split: saves the editor first (so nothing typed is lost), then turns each open step into a
+// task in the first column, and closes.
+async function splitSteps() {
+  if (!current?.notesDeps) return
+  const steps = current.checklist.filter((c) => !c.done).map((c) => c.text)
+  if (!steps.length) return
+  const deps = current.notesDeps
+  const taskId = current.task.id
+  const chain = $('tSplitChain').checked
+  $('tSplit').disabled = true
+  try {
+    // onSave shows its own error and answers false; then nothing is split.
+    if ((await current.onSave(formFields())) === false) {
+      if (current) $('tSplit').disabled = false
+      return
+    }
+    await deps.request('task.split', { taskId, steps, chain })
+    close()
+    await deps.reload()
+  } catch (error) {
+    deps.fail(error)
+    if (current) $('tSplit').disabled = false
+  }
+}
+
 // Notes save at once (they are not part of Save): redraw them from the reloaded board.
 function drawTaskNotes(notes) {
   const deps = current?.notesDeps
@@ -138,21 +181,12 @@ $('tNewStep').addEventListener('keydown', (e) => {
   drawChecklist()
 })
 $('tCancel').onclick = close
+$('tSplit').onclick = () => { void splitSteps() }
 $('tClose').onclick = close
 closable('taskDialog', close)
 $('taskForm').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (!current) return
-  await current.onSave({
-    taskId: current.task.id,
-    title: $('tTitle').value,
-    description: $('tDescription').value,
-    criteria: $('tCriteria').value,
-    checklist: current.checklist,
-    priority: $('tPriority').value,
-    labels: $('tLabels').value,
-    due: $('tDue').value,
-    blockedBy: current.blockedBy
-  })
+  await current.onSave(formFields())
   close()
 })
