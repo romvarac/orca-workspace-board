@@ -3,7 +3,7 @@ import { CHECKLIST_MAX, readiness } from '../worker/task-details.mjs'
 
 const $ = (id) => document.getElementById(id)
 
-let current = null // { task, checklist, onSave }
+let current = null // { task, checklist, blockedBy, candidates, onSave }
 
 function drawChecklist() {
   const list = $('tChecklist')
@@ -40,15 +40,44 @@ function close() {
   current = null
 }
 
-/** Opens the drawer for `task`; `onSave(fields)` stores the edit and returns a promise. */
-export function openTaskDrawer(task, onSave) {
-  current = { task, checklist: (task.checklist ?? []).map((c) => ({ ...c })), onSave }
+function drawBlockers() {
+  const list = $('tBlockers')
+  list.textContent = ''
+  if (!current.candidates.length) {
+    const li = document.createElement('li')
+    li.className = 'muted'
+    li.textContent = 'No other cards on this board.'
+    list.append(li)
+  }
+  for (const c of current.candidates) {
+    const li = document.createElement('li')
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.checked = current.blockedBy.includes(c.id)
+    box.setAttribute('aria-label', `Blocked by ${c.name}`)
+    box.onchange = () => {
+      current.blockedBy = box.checked ? [...current.blockedBy, c.id] : current.blockedBy.filter((id) => id !== c.id)
+    }
+    const text = document.createElement('span')
+    text.textContent = `${c.kind === 'task' ? 'Task' : 'Workspace'}: ${c.name}`
+    li.append(box, text)
+    list.append(li)
+  }
+}
+
+/**
+ * Opens the drawer for `task`; `onSave(fields)` stores the edit and returns a promise.
+ * `candidates` are the other cards of its board it may wait on: `{ id, name, kind }`.
+ */
+export function openTaskDrawer(task, onSave, candidates = []) {
+  current = { task, checklist: (task.checklist ?? []).map((c) => ({ ...c })), blockedBy: [...(task.blockedBy ?? [])], candidates, onSave }
   $('tTitle').value = task.title
   $('tDescription').value = task.description ?? ''
   $('tCriteria').value = task.criteria ?? ''
   $('tPriority').value = task.priority ?? 'medium'
   $('tNewStep').value = ''
   drawChecklist()
+  drawBlockers()
   $('taskDialog').hidden = false
   $('tDescription').focus()
 }
@@ -79,7 +108,8 @@ $('taskForm').addEventListener('submit', async (e) => {
     description: $('tDescription').value,
     criteria: $('tCriteria').value,
     checklist: current.checklist,
-    priority: $('tPriority').value
+    priority: $('tPriority').value,
+    blockedBy: current.blockedBy
   })
   close()
 })

@@ -166,3 +166,11 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .why.needs-you, .why.ci-failing, .why.changes { background: #ff8a8a; color: #2a0505; }
 .why.ready-to-merge { background: #4ade9b; color: #022014; }
 .why.no-pr, .why.stuck, .why.autopilot-failed { background: #f5b83d; color: #1a1200; }
+
+.tag.blocked { color: #ff8a8a; border-color: #ff8a8a66; }
+
+/* Keyboard help. */
+.keys { border-collapse: collapse; }
+.keys td { padding: 4px 10px 4px 0; vertical-align: top; }
+.keys td.k { font-family: var(--orca-font-mono, ui-monospace, monospace); white-space: nowrap; color: var(--fg); }
+.card:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }

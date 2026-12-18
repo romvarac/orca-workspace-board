@@ -2,6 +2,7 @@
 // worker asks what to do, starts at most one task per check, and records the result.
 import { belongsTo, columnFor } from './board-state.mjs'
 import { byPriority, readiness } from './task-details.mjs'
+import { openBlockers } from './dependencies.mjs'
 
 /** A failed start is not retried for this long, so one broken task cannot loop. */
 export const RETRY_AFTER_MS = 60 * 60 * 1000
@@ -53,8 +54,9 @@ export function autopilotStatus(state, board, workspaces, now = Date.now(), trun
     .filter((t) => taskCol(t) === first)
     .filter((t) => !(t.autopilotSkipUntil > now))
     .filter((t) => !board.requireReady || readiness(t).ready)
+    .filter((t) => openBlockers(state, t, workspaces).length === 0)
     .sort(byPriority)[0]
-  if (!next) return { ...base, state: 'idle', reason: 'Autopilot on: no ready task in the first column' }
+  if (!next) return { ...base, state: 'idle', reason: 'Autopilot on: no ready, unblocked task in the first column' }
   return { ...base, state: 'start', reason: `Autopilot starting ${next.title}`, taskId: next.id }
 }
 

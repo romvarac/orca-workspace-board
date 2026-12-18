@@ -25,6 +25,7 @@
     <button id="standup" type="button">Standup</button>
     <button id="addTask" class="primary" type="button">Add task</button>
     <button id="editBoard" type="button" aria-label="Board settings" title="Board settings">⋯</button>
+    <button id="keysHelp" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
   </div>
 </header>
 <p id="msg" role="status" hidden></p>
@@ -137,6 +138,10 @@
     <textarea id="tDescription" rows="6" maxlength="8000"></textarea>
     <label for="tCriteria">Acceptance criteria: how to tell it is done</label>
     <textarea id="tCriteria" rows="4" maxlength="4000"></textarea>
+    <fieldset>
+      <legend>Blocked by: start only after these are done</legend>
+      <ul id="tBlockers" class="checklist"></ul>
+    </fieldset>
     <fieldset>
       <legend>Checklist</legend>
       <ul id="tChecklist" class="checklist"></ul>
@@ -255,6 +260,16 @@
       <button id="mGo" class="primary" type="submit">Merge</button>
     </div>
   </form>
+</div>
+<div id="helpDialog" class="overlay" hidden>
+  <div class="dialog" role="dialog" aria-labelledby="hTitle">
+    <div class="drawer-head">
+      <h2 id="hTitle">Keyboard shortcuts</h2>
+      <button id="hClose" type="button" aria-label="Close">✕</button>
+    </div>
+    <table class="keys"><tbody id="hKeys"></tbody></table>
+    <p class="muted">Shortcuts work when the board has focus and you are not typing in a field.</p>
+  </div>
 </div>
 <script type="module" src="board.js"></script>
 </body>

@@ -143,3 +143,27 @@ test('two refreshes at once announce a change only once', async () => {
   assert.equal(needsYou.length, 1)
   await worker.deactivate()
 })
+
+test('Start refuses a task whose blockers are not done, naming them', async () => {
+  const { host, worker } = await mount({
+    storage: storageWith({}, [readyTask('api', 'Build API'), { ...readyTask('ui', 'Build UI', 2), blockedBy: ['api'] }]),
+    results: { 'workspace.create': { workspaceId: 'wt-1' }, 'workspace.list': { workspaces: [], truncated: false } }
+  })
+  await assert.rejects(
+    worker.request('task.start', { taskId: 'ui', boardId: 'b', projectId: 'p1', agent: 'claude', name: 'ui', prompt: 'x' }),
+    /Blocked by Build API/
+  )
+  assert.equal(host.callsOf('workspace.create').length, 0)
+  await worker.deactivate()
+})
+
+test('saving blockers that would wait in a circle is refused', async () => {
+  const { worker, saved } = await mount({
+    storage: storageWith({}, [{ ...readyTask('a', 'A'), blockedBy: ['b'] }, readyTask('b', 'B', 2)]),
+    results: { 'workspace.list': { workspaces: [], truncated: false } }
+  })
+  await assert.rejects(worker.request('task.update', { taskId: 'b', title: 'B', blockedBy: ['a'] }), /circle/)
+  await worker.request('task.update', { taskId: 'b', title: 'B', blockedBy: [] })
+  assert.deepEqual(saved().tasks.find((t) => t.id === 'a').blockedBy, ['b'])
+  await worker.deactivate()
+})

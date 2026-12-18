@@ -660,3 +660,47 @@ test('the attention list gathers what waits on you, most urgent first', () => {
   assert.equal(items.find((i) => i.id === 'stuck').reasons[0].label, 'Testing for 5 days')
   assert.deepEqual(attentionItems({ boards: state.boards, tasks: [], workspaces: [ws('calm', 'working')] }, NOON), [])
 })
+
+import { cleanBlockedBy, handOverBlocker, openBlockers, wouldCycle } from '../worker/dependencies.mjs'
+
+test('a task is blocked until its blockers are done, merged or gone', () => {
+  const state = normalizeState({
+    boards: [{ id: 'b', name: 'B' }],
+    tasks: [
+      { id: 'api', boardId: 'b', title: 'Build API' },
+      { id: 'ui', boardId: 'b', title: 'Build UI', blockedBy: ['api', 'ws-db', 'ws-merged', 'ws-done', 'gone'] }
+    ]
+  })
+  state.boards[0].place['ws-done'] = 'done'
+  const workspaces = [
+    ws('ws-db', 'working'),
+    wsPr('ws-merged', 'done', { state: 'MERGED', number: 3 }),
+    ws('ws-done', 'done')
+  ]
+  const ui = state.tasks.find((t) => t.id === 'ui')
+  assert.deepEqual(openBlockers(state, ui, workspaces), [{ id: 'api', name: 'Build API' }, { id: 'ws-db', name: 'ws-db' }])
+
+  handOverBlocker(state, 'api', 'ws-api')
+  state.tasks = state.tasks.filter((t) => t.id !== 'api')
+  assert.deepEqual(ui.blockedBy.slice(0, 1), ['ws-api'])
+  state.boards[0].place['ws-db'] = 'done'
+  state.boards[0].place['ws-api'] = 'done'
+  assert.deepEqual(openBlockers(state, ui, [...workspaces, ws('ws-api', 'done')]), [])
+})
+
+test('blocker lists are cleaned and circles are refused', () => {
+  assert.deepEqual(cleanBlockedBy(['a', 'a', 'self', 7, '', 'b'], 'self'), ['a', 'b'])
+  assert.equal(cleanBlockedBy(Array.from({ length: 20 }, (_, i) => `t${i}`), 'x').length, 10)
+  const tasks = [{ id: 'a', blockedBy: ['b'] }, { id: 'b', blockedBy: ['c'] }, { id: 'c', blockedBy: [] }]
+  assert.equal(wouldCycle(tasks, 'c', ['a']), true)
+  assert.equal(wouldCycle(tasks, 'c', ['x']), false)
+  assert.equal(wouldCycle(tasks, 'a', ['c']), false)
+})
+
+test('Autopilot skips a blocked task and takes the next one', () => {
+  const state = pilotState({}, [
+    { id: 'first', title: 'Needs the API', priority: 'high', blockedBy: ['api'] },
+    { id: 'api', title: 'Build API', priority: 'low' }
+  ])
+  assert.equal(autopilotStatus(state, state.boards[0], [], NOON).taskId, 'api')
+})

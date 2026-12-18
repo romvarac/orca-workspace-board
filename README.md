@@ -42,6 +42,14 @@ Jira-style boards of your Orca workspaces.
 - **Request reviewers**: give a board default reviewers (**⋯ → Ask these people to review**), and
   each new pull or merge request of its workspaces asks them once, with your own `gh` or `glab`.
   Drafts wait until they are ready. The card's history says who was asked, or why it failed.
+- **Task dependencies**: in a task's **Details**, tick the cards it waits on. A blocked task shows
+  **Blocked by N** (hover for names); **Start** stays off and Autopilot skips it until each blocker
+  reaches Done, is merged, or is gone. When a blocking task starts, the wait moves to its new
+  workspace. Tasks cannot wait on each other in a circle.
+- **Keyboard shortcuts** (press `?` on the board for the list): `j`/`k` and `h`/`l` (or arrows)
+  move between cards, `[`/`]` move a card between columns, `Enter` opens it, `s` Start, `r` Reply,
+  `f` Fix it, `m` Merge, `o` show the workspace, `n` new task, `/` search, `g` then `a` Needs
+  attention. They are off while you type in a field or a dialog is open.
 - **Board defaults**: a default project, agent and open-workspace choice per board, so **Start**
   is one click.
 - **Autopilot** (off by default, per board): when In progress has room under its limit, the board
@@ -66,10 +74,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.11.0
+   https://github.com/romvarac/orca-workspace-board#v0.12.0
    ```
 
-3. Select **Continue**, check that the version is `0.11.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.12.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -77,7 +85,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.11.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.12.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -278,4 +286,6 @@ races and failures around Start, Autopilot and notifications, so it needs `orca 
 - `worker/merge-rules.mjs`, `merge.mjs`: when a request may be merged, and merging it
 - `worker/review-rules.mjs`: No PR yet and reviewer requests
 - `worker/attention.mjs`: the Needs attention list
+- `worker/dependencies.mjs`: what blocks a task
+- `panel/shortcuts.js`: keyboard shortcuts
 - `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`, `card-drawer.js`: the board

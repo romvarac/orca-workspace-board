@@ -29,6 +29,7 @@ import { RETRY_AFTER_MS, autopilotStatus, countStart } from './autopilot.mjs'
 import { buildStandup } from './standup.mjs'
 import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from './merge.mjs'
 import { reviewerCommand, reviewerPlan } from './review-rules.mjs'
+import { cleanBlockedBy, handOverBlocker, openBlockers, wouldCycle } from './dependencies.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
@@ -349,10 +350,17 @@ export default async function activate(orca) {
     })
   )
 
-  orca.panels.handle('task.update', ({ taskId, title, ...details }) =>
+  orca.panels.handle('task.update', ({ taskId, title, blockedBy, ...details }) =>
     withState((state) => {
       const task = state.tasks.find((t) => t.id === taskId)
       if (!task) throw Object.assign(new Error('That task no longer exists'), { code: 'conflict' })
+      if (blockedBy !== undefined) {
+        const clean = cleanBlockedBy(blockedBy, task.id)
+        if (wouldCycle(state.tasks, task.id, clean)) {
+          throw Object.assign(new Error('Those blockers would make tasks wait on each other in a circle'), { code: 'conflict' })
+        }
+        task.blockedBy = clean
+      }
       const cleanTitle = cleanTaskTitle(title)
       if (cleanTitle) task.title = cleanTitle
       Object.assign(task, cleanTaskDetails(details))
@@ -391,6 +399,10 @@ export default async function activate(orca) {
       const task = state.tasks.find((t) => t.id === taskId && t.boardId === boardId)
       if (!task) throw Object.assign(new Error('That task no longer exists; it may have been started already'), { code: 'conflict' })
       if (startingTasks.has(taskId)) throw Object.assign(new Error('That task is already starting'), { code: 'conflict' })
+      const waiting = openBlockers(state, task, lastList)
+      if (waiting.length) {
+        throw Object.assign(new Error(`Blocked by ${waiting.map((w) => w.name).join(', ')}: finish ${waiting.length === 1 ? 'it' : 'them'} first`), { code: 'conflict' })
+      }
       const board = state.boards.find((b) => b.id === boardId)
       if (board?.requireReady) {
         const { ready, missing } = readiness(task)
@@ -427,6 +439,7 @@ export default async function activate(orca) {
       try {
         await withState((state) => {
           state.tasks = state.tasks.filter((t) => t.id !== taskId)
+          handOverBlocker(state, taskId, workspaceId)
           carryActivity(state, taskId, workspaceId)
           addEntry(state, workspaceId, `Started${by ? ` by ${by}` : ''} as workspace ${label} with ${agent}`, Date.now(), 'started')
           const board = state.boards.find((b) => b.id === boardId)

@@ -6,6 +6,8 @@ import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '.
 import { mergeEligibility } from '../worker/merge-rules.mjs'
 import { ASK_FOR_PR_TEXT, needsPr } from '../worker/review-rules.mjs'
 import { attentionItems } from '../worker/attention.mjs'
+import { openBlockers } from '../worker/dependencies.mjs'
+import { SHORTCUTS, installShortcuts } from './shortcuts.js'
 
 {
   const POLL_MS = 30000
@@ -406,6 +408,12 @@ import { attentionItems } from '../worker/attention.mjs'
     const row = el('div', 'row')
     row.append(el('span', 'chip none', 'No workspace yet'))
     if (b.requireReady && !readiness(t).ready) row.append(el('span', 'tag notready', 'Not ready'))
+    const waiting = openBlockers(data, t, data.workspaces)
+    if (waiting.length) {
+      const tag = el('span', 'tag blocked', `Blocked by ${waiting.length}`)
+      tag.title = `Waiting on: ${waiting.map((w) => w.name).join(', ')}`
+      row.append(tag)
+    }
     if (t.checklist?.length) {
       row.append(el('span', 'progress', `${t.checklist.filter((c) => c.done).length}/${t.checklist.length} steps`))
     }
@@ -424,7 +432,7 @@ import { attentionItems } from '../worker/attention.mjs'
     start.onclick = (e) => { e.stopPropagation(); openStart(b, t) }
     acts.append(del, details, start)
     card.append(top, row, acts)
-    card.ondblclick = () => editTask(t)
+    card.onclick = () => editTask(t)
     card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) editTask(t) }
     return card
   }
@@ -483,6 +491,10 @@ import { attentionItems } from '../worker/attention.mjs'
       box.setAttribute('aria-label', col.name)
       host.append(box)
     })
+    // A redraw replaces every card, dropping focus to the page; put it back on the card that had it.
+    // Only then: if the person moved to the search box or a dialog, leave their focus alone.
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (focusedCardId && lost) host.querySelector(`.card[data-id="${CSS.escape(focusedCardId)}"]`)?.focus({ preventScroll: true })
   }
 
   function render() {
@@ -495,6 +507,9 @@ import { attentionItems } from '../worker/attention.mjs'
     renderHeader(b)
     renderColumns(b)
   }
+
+  let focusedCardId = null
+  $('board').addEventListener('focusin', (e) => { focusedCardId = e.target.closest?.('.card')?.dataset.id ?? focusedCardId })
 
   // Drag and drop between columns.
   let dragged = null
@@ -641,7 +656,16 @@ import { attentionItems } from '../worker/attention.mjs'
   $('dialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog() })
   $('editBoard').onclick = () => { const b = board(); if (b) openDialog(b) }
 
-  const editTask = (t) => openTaskDrawer(t, (fields) => act('task.update', fields))
+  // The cards a task may wait on: the other tasks and the workspaces of its board.
+  function blockerChoices(t) {
+    const b = data.boards.find((x) => x.id === t.boardId)
+    if (!b) return []
+    return [
+      ...data.tasks.filter((x) => x.boardId === b.id && x.id !== t.id).map((x) => ({ id: x.id, name: x.title, kind: 'task' })),
+      ...data.workspaces.filter((w) => belongsTo(b, w)).map((w) => ({ id: w.id, name: w.name, kind: 'workspace' }))
+    ]
+  }
+  const editTask = (t) => openTaskDrawer(t, (fields) => act('task.update', fields), blockerChoices(t))
 
   // Fix it: start the agent again in a workspace with what reviewers and CI said.
   const FIX_LABELS = new Set(['Changes requested', 'Open threads', 'Conflicts'])
@@ -736,10 +760,14 @@ import { attentionItems } from '../worker/attention.mjs'
     $('sName').value = workspaceNameFor(t.title)
     $('sPrompt').value = fillPrompt(b.promptTemplate, t)
     const { ready, missing } = readiness(t)
-    const blocked = b.requireReady && !ready
-    $('sNotReady').hidden = !blocked
-    $('sNotReady').textContent = blocked ? `Not ready: add ${missing.join(' and ')} in Details first.` : ''
-    $('sGo').disabled = blocked
+    const waiting = openBlockers(data, t, data.workspaces)
+    const reasons = [
+      ...(b.requireReady && !ready ? [`Not ready: add ${missing.join(' and ')} in Details first.`] : []),
+      ...(waiting.length ? [`Blocked by ${waiting.map((w) => w.name).join(', ')}: finish ${waiting.length === 1 ? 'it' : 'them'} first.`] : [])
+    ]
+    $('sNotReady').hidden = !reasons.length
+    $('sNotReady').textContent = reasons.join(' ')
+    $('sGo').disabled = reasons.length > 0
     const agent = b.defaultAgent || store.get('startAgent')
     if (agent) $('sAgent').value = agent
     $('sOpen').checked = b.defaultOpen === true
@@ -824,6 +852,46 @@ import { attentionItems } from '../worker/attention.mjs'
     }
     $('suCopied').textContent = copied ? 'Copied.' : 'Selected: press Cmd+C (Ctrl+C) to copy.'
   }
+
+  // Keyboard shortcuts: act on the focused card. The card element names its id and kind.
+  const cardData = (card) => card.dataset.kind === 'task'
+    ? { task: data.tasks.find((x) => x.id === card.dataset.id) }
+    : { ws: data.workspaces.find((x) => x.id === card.dataset.id) }
+  const anyDialogOpen = () => [...document.querySelectorAll('.overlay')].some((o) => !o.hidden)
+  function showHelp() {
+    const body = $('hKeys')
+    if (!body.children.length) {
+      for (const [keys, what] of SHORTCUTS) {
+        const tr = el('tr')
+        tr.append(el('td', 'k', keys), el('td', null, what))
+        body.append(tr)
+      }
+    }
+    $('helpDialog').hidden = false
+    $('hClose').focus()
+  }
+  $('keysHelp').onclick = showHelp
+  $('hClose').onclick = () => { $('helpDialog').hidden = true }
+  $('helpDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('helpDialog').hidden = true })
+  installShortcuts({
+    busy: anyDialogOpen,
+    help: showHelp,
+    search: () => $('search').focus(),
+    newTask: () => { if (boardId !== ATTENTION) $('addTask').click() },
+    attention: () => { boardId = ATTENTION; store.set('board', ATTENTION); render() },
+    open: (card) => card.click(),
+    start: (card) => { const { task } = cardData(card); const b = board(); if (task && b) openStart(b, task) },
+    reply: (card) => { const { ws } = cardData(card); if (ws) openDrawer(ws, true) },
+    fix: (card) => { const { ws } = cardData(card); if (ws && needsFix(ws.pr) && canFix(ws)) openFix(ws) },
+    merge: (card) => { const { ws } = cardData(card); if (ws && canMerge(ws)) openMerge(ws) },
+    openWorkspace: (card) => { const { ws } = cardData(card); if (ws) act('workspace.open', { workspaceId: ws.id }) },
+    move: (card, delta) => {
+      const b = board()
+      const i = b?.columns.findIndex((c) => c.id === card.closest('.column')?.dataset.col) ?? -1
+      const target = b?.columns[i + delta]
+      if (target) act('board.move', { boardId: b.id, cardId: card.dataset.id, kind: card.dataset.kind, col: target.id })
+    }
+  })
 
   // Add a task card: a small inline prompt in the first column.
   $('addTask').onclick = () => {
