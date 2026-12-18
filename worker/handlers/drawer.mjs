@@ -2,13 +2,13 @@
 // The card drawer: a workspace's agents, its terminals' latest output, Resume, and Reply.
 import { normalizeState, STORE_KEY } from '../board-state.mjs'
 import { addEntry } from '../activity.mjs'
+import { RESUMABLE } from '../agents.mjs'
 
 export function installDrawer(ctx) {
   const { orca, withState } = ctx
 
   // Card drawer: a workspace's agents, its terminals' latest output, and its history.
   const OUTPUT_LINES = 80
-  const RESUMABLE = new Set(['claude', 'codebuddy', 'codex', 'qoder', 'qoder-cn', 'qwen-code', 'gemini', 'antigravity', 'opencode', 'opencode2', 'pi', 'mimo-code', 'droid', 'grok', 'devin', 'omp', 'prime-agent', 'copilot', 'cursor', 'kimi', 'muse', 'zcode', 'dsh', 'jcode', 'kiro', 'hermes'])
   // Agents that wait for a person first, then working ones: the terminal the drawer shows first.
   const AGENT_ORDER = { blocked: 0, waiting: 1, working: 2, done: 3 }
 

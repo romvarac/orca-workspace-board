@@ -7,13 +7,15 @@ function sameWorkspace(sessionWorkspaceId, ws) {
 }
 
 /**
- * Adds up sessions per workspace: `{ tokens, messages, sessions, running }`. Sessions that name no
- * listed workspace are left out rather than guessed by branch.
+ * Adds up sessions per workspace: `{ tokens, messages, sessions, running }`. A session counts for
+ * the workspace it was linked to by hand (`links`: sessionId -> workspace id), else the workspace
+ * Orca recorded for it. Sessions with neither are left out rather than guessed by branch.
  */
-export function usageByWorkspace(sessions, workspaces) {
+export function usageByWorkspace(sessions, workspaces, links = {}) {
   const usage = new Map()
   for (const s of sessions ?? []) {
-    const ws = workspaces.find((w) => sameWorkspace(s.workspaceId, w))
+    const linked = links[s.sessionId]
+    const ws = linked ? workspaces.find((w) => w.id === linked) : workspaces.find((w) => sameWorkspace(s.workspaceId, w))
     if (!ws) continue
     const u = usage.get(ws.id) ?? { tokens: 0, messages: 0, sessions: 0, running: 0 }
     u.tokens += Number(s.totalTokens) || 0

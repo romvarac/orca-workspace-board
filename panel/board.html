@@ -200,6 +200,11 @@
       <ul id="cAgents" class="agents"></ul>
     </section>
 
+    <section aria-labelledby="cSessionsTitle">
+      <h3 id="cSessionsTitle">Agent sessions from outside Orca</h3>
+      <div id="cSessions"></div>
+    </section>
+
     <section aria-labelledby="cOutputTitle">
       <div class="row">
         <h3 id="cOutputTitle">Latest output</h3>
@@ -286,6 +291,10 @@
     <p class="muted">From card history, which keeps the last 40 events of each card for 30 days, so these
       describe recent work. Tokens count agent sessions Orca linked to a workspace.</p>
   </div>
+</div>
+<div id="toast" class="toast" role="status" hidden>
+  <span id="toastText"></span>
+  <button id="toastUndo" type="button">Undo</button>
 </div>
 <script type="module" src="board.js"></script>
 </body>

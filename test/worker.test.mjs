@@ -178,3 +178,61 @@ test('a quick-added task keeps its priority, labels and blockers, cleaned', asyn
   assert.deepEqual([task.priority, task.labels, task.blockedBy], ['high', ['web'], ['api']])
   await worker.deactivate()
 })
+
+const sessions = [
+  { sessionId: 's1', agent: 'claude', title: 'Fix login', workspaceId: null, hostId: 'local', branch: 'feat/login', createdAt: 1, updatedAt: 3, messageCount: 4, totalTokens: 1200, running: false },
+  { sessionId: 's2', agent: 'claude', title: 'Other work', workspaceId: null, hostId: 'local', branch: 'main', createdAt: 1, updatedAt: 9, messageCount: 2, totalTokens: 300, running: false }
+]
+
+test('linking an outside session counts its tokens on the card, and unlinking undoes it', async () => {
+  const ws = row('identity:wt2:local:a', 'login')
+  const { worker, saved } = await mount({
+    storage: storageWith(),
+    results: { 'workspace.list': { workspaces: [{ ...ws, branch: 'feat/login' }], truncated: false }, 'agent.listSessions': { sessions, truncated: false } }
+  })
+  await worker.request('board.snapshot')
+  const picker = await worker.request('sessions.list', { workspaceId: ws.id })
+  assert.deepEqual(picker.free.map((s) => s.sessionId), ['s1', 's2'])
+
+  await worker.request('sessions.link', { workspaceId: ws.id, sessionId: 's1', linked: true })
+  const snap = await worker.request('board.snapshot')
+  assert.equal(snap.workspaces[0].usage.tokens, 1200)
+  assert.deepEqual(saved().sessionLinks, { s1: ws.id })
+  assert.match(saved().activity[ws.id].at(-1).text, /^Linked claude session "Fix login" \(1.2k tokens\)$/)
+
+  await worker.request('sessions.link', { workspaceId: ws.id, sessionId: 's1', linked: false })
+  assert.deepEqual(saved().sessionLinks, {})
+  await worker.deactivate()
+})
+
+test('only a session linked to this card can be resumed in it', async () => {
+  const ws = row('identity:wt2:local:a', 'login')
+  const { host, worker } = await mount({
+    storage: { ...storageWith(), [STORE_KEY]: { ...storageWith()[STORE_KEY], sessionLinks: { s1: ws.id } } },
+    results: { 'workspace.list': { workspaces: [ws], truncated: false }, 'agent.listSessions': { sessions, truncated: false }, 'agent.resume': { terminalId: 't1', started: true } }
+  })
+  await worker.request('board.snapshot')
+  await assert.rejects(worker.request('sessions.resume', { workspaceId: ws.id, sessionId: 's2' }), /Link the session to this card first/)
+  await worker.request('sessions.resume', { workspaceId: ws.id, sessionId: 's1' })
+  assert.deepEqual(host.callsOf('agent.resume'), [{ workspaceId: ws.id, agent: 'claude', sessionId: 's1' }])
+  await worker.deactivate()
+})
+
+test('a deleted task and a deleted Done record come back with Undo', async () => {
+  const storage = storageWith({}, [{ ...readyTask('t1', 'Keep me'), priority: 'high', labels: ['bug'] }])
+  storage[STORE_KEY].done.push({ id: 'd1', boardId: 'b', workspaceId: 'w', name: 'old', project: '', branch: '', removedAt: 5, tokens: 10 })
+  const { worker, saved } = await mount({ storage, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+
+  const { task } = await worker.request('task.delete', { taskId: 't1' })
+  assert.deepEqual(saved().tasks, [])
+  await worker.request('task.restore', { task })
+  assert.deepEqual(saved().tasks.map((t) => [t.id, t.title, t.priority, t.labels]), [['t1', 'Keep me', 'high', ['bug']]])
+  await worker.request('task.restore', { task })
+  assert.equal(saved().tasks.length, 1)
+
+  const { record } = await worker.request('done.delete', { doneId: 'd1' })
+  await worker.request('done.restore', { record })
+  assert.deepEqual(saved().done.map((d) => [d.id, d.tokens]), [['d1', 10]])
+  await assert.rejects(worker.request('task.restore', { task: { ...task, id: 'x', boardId: 'gone' } }), /board is gone/)
+  await worker.deactivate()
+})

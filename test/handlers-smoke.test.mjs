@@ -30,6 +30,8 @@ test('every panel request runs without a missing name or method', async () => {
     ['task.add', { boardId: 'b', title: 'X' }],
     ['task.update', { taskId: 't', title: 'T2', labels: ['a'] }],
     ['done.delete', { doneId: 'd' }],
+    ['done.restore', { record: { id: 'd', boardId: 'b', workspaceId: 'gone', name: 'g', removedAt: 1 } }],
+    ['sessions.list', { workspaceId: 'w1' }],
     ['projects.list', {}],
     ['board.standup', { boardId: 'b', hours: 24 }],
     ['board.stats', { boardId: 'b' }],
@@ -44,6 +46,7 @@ test('every panel request runs without a missing name or method', async () => {
     ['review.merge', { workspaceId: 'w1', method: 'squash' }],
     ['task.start', { taskId: 't', boardId: 'b', projectId: 'p1', agent: 'claude', name: 'n' }],
     ['task.delete', { taskId: 't' }],
+    ['task.restore', { task: { id: 't', boardId: 'b', title: 'T' } }],
     ['board.delete', { boardId: 'b' }]
   ]
   const bad = []

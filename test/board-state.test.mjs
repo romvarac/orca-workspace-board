@@ -820,3 +820,15 @@ test('durations read in minutes, hours or days', () => {
   assert.deepEqual([null, 20000, 45 * 60000, 5 * 3600000, 47 * 3600000, 60 * 3600000, 240 * 3600000].map(formatDuration),
     ['–', '1 min', '45 min', '5 h', '47 h', '2.5 days', '10 days'])
 })
+
+test('a session linked by hand counts for its card, even with no workspace of its own', () => {
+  const list = [{ id: 'identity:wt2:local:abc' }, { id: 'identity:wt2:local:def' }]
+  const usage = usageByWorkspace([
+    { sessionId: 's1', workspaceId: null, totalTokens: 900, messageCount: 3 },
+    { sessionId: 's2', workspaceId: 'abc', totalTokens: 100, messageCount: 1 },
+    { sessionId: 's3', workspaceId: null, totalTokens: 5000 }
+  ], list, { s1: 'identity:wt2:local:def', s2: 'identity:wt2:local:def' })
+  assert.deepEqual(usage.get('identity:wt2:local:def'), { tokens: 1000, messages: 4, sessions: 2, running: 0 })
+  assert.equal(usage.get('identity:wt2:local:abc'), undefined)
+  assert.deepEqual(normalizeState({ boards: [{ id: 'b', name: 'B' }], sessionLinks: { s1: 'w', s2: '', s3: 7 } }).sessionLinks, { s1: 'w' })
+})

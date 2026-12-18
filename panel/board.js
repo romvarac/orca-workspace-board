@@ -17,6 +17,7 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
 import { QUICK_FILTERS, passesFilters, taskFlags, workspaceFlags } from '../worker/filters.mjs'
 import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
 import { formatTokens } from '../worker/usage.mjs'
+import { offerUndo, undoLast } from './undo.js'
 
 {
   const POLL_MS = 30000
@@ -53,8 +54,10 @@ import { formatTokens } from '../worker/usage.mjs'
       await request(name, input)
       showError(null)
       await load()
+      return true
     } catch (error) {
       showError(error)
+      return false
     }
   }
 
@@ -204,7 +207,7 @@ import { formatTokens } from '../worker/usage.mjs'
       btn.type = 'button'
       btn.setAttribute('aria-label', aria)
       btn.disabled = !b.columns[colIndex + delta]
-      btn.onclick = (e) => { e.stopPropagation(); act('board.move', { boardId: b.id, cardId, kind, col: b.columns[colIndex + delta].id }) }
+      btn.onclick = (e) => { e.stopPropagation(); void moveTo(b, cardId, kind, b.columns[colIndex + delta].id) }
       return btn
     }
     wrap.append(mk('‹', 'Move to previous column', -1), mk('›', 'Move to next column', 1))
@@ -384,7 +387,7 @@ import { formatTokens } from '../worker/usage.mjs'
     const acts = moveButtons(b, colIndex, t.id, 'task')
     const del = el('button', null, 'Delete')
     del.type = 'button'
-    del.onclick = (e) => { e.stopPropagation(); act('task.delete', { taskId: t.id }) }
+    del.onclick = (e) => { e.stopPropagation(); void deleteWithUndo('task.delete', { taskId: t.id }, `Deleted task "${t.title}"`, (r) => ['task.restore', { task: r.task }]) }
     const details = el('button', null, 'Details')
     details.type = 'button'
     details.onclick = (e) => { e.stopPropagation(); editTask(t) }
@@ -413,7 +416,7 @@ import { formatTokens } from '../worker/usage.mjs'
     const del = el('button', 'open', 'Delete')
     del.type = 'button'
     del.setAttribute('aria-label', `Delete the record of ${d.name}`)
-    del.onclick = () => act('done.delete', { doneId: d.id })
+    del.onclick = () => { void deleteWithUndo('done.delete', { doneId: d.id }, `Deleted the record of ${d.name}`, (r) => ['done.restore', { record: r.record }]) }
     acts.append(del)
     card.append(top, meta, row, acts)
     return card
@@ -474,6 +477,31 @@ import { formatTokens } from '../worker/usage.mjs'
   let focusedCardId = null
   $('board').addEventListener('focusin', (e) => { focusedCardId = e.target.closest?.('.card')?.dataset.id ?? focusedCardId })
 
+  // Every card move (drag, the ‹ › buttons, the [ ] keys) goes through here, so each can be undone.
+  async function moveTo(b, cardId, kind, col) {
+    const task = kind === 'task' ? data.tasks.find((t) => t.id === cardId) : null
+    const ws = kind === 'task' ? null : data.workspaces.find((w) => w.id === cardId)
+    const from = task ? taskColumn(b, task) : ws ? columnFor(b, ws) : null
+    if (!from || from === col) return
+    const name = task?.title ?? ws?.name ?? 'card'
+    const colName = (id) => b.columns.find((c) => c.id === id)?.name ?? id
+    if (!(await act('board.move', { boardId: b.id, cardId, kind, col }))) return
+    offerUndo(`Moved ${name} to ${colName(col)}`, () => act('board.move', { boardId: b.id, cardId, kind, col: from }))
+  }
+
+  // A delete whose answer holds what was removed; `restore(answer)` names the request that brings it back.
+  async function deleteWithUndo(name, input, text, restore) {
+    try {
+      const answer = await request(name, input)
+      showError(null)
+      await load()
+      const [restoreName, restoreInput] = restore(answer)
+      offerUndo(text, () => act(restoreName, restoreInput))
+    } catch (error) {
+      showError(error)
+    }
+  }
+
   // Drag and drop between columns.
   let dragged = null
   $('board').addEventListener('dragstart', (e) => {
@@ -500,7 +528,8 @@ import { formatTokens } from '../worker/usage.mjs'
     const col = e.target.closest?.('.column')
     if (!col || !dragged) return
     e.preventDefault()
-    act('board.move', { boardId, ...dragged, col: col.dataset.col })
+    const b = board()
+    if (b) void moveTo(b, dragged.cardId, dragged.kind, col.dataset.col)
   })
 
 
@@ -539,6 +568,7 @@ import { formatTokens } from '../worker/usage.mjs'
   $('helpDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('helpDialog').hidden = true })
   installShortcuts({
     busy: anyDialogOpen,
+    undo: () => undoLast(),
     help: showHelp,
     search: () => $('search').focus(),
     newTask: () => { if (boardId !== ATTENTION) $('addTask').click() },
@@ -553,7 +583,7 @@ import { formatTokens } from '../worker/usage.mjs'
       const b = board()
       const i = b?.columns.findIndex((c) => c.id === card.closest('.column')?.dataset.col) ?? -1
       const target = b?.columns[i + delta]
-      if (target) act('board.move', { boardId: b.id, cardId: card.dataset.id, kind: card.dataset.kind, col: target.id })
+      if (target) void moveTo(b, card.dataset.id, card.dataset.kind, target.id)
     }
   })
 

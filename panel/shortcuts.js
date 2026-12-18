@@ -16,6 +16,7 @@ export const SHORTCUTS = [
   ['n', 'New task'],
   ['/', 'Search'],
   ['g then a', 'Needs attention'],
+  ['u', 'Undo the last move or delete (while its bar shows)'],
   ['?', 'This list']
 ]
 
@@ -51,7 +52,8 @@ const typing = (el) => el?.closest?.('input, textarea, select, [contenteditable=
 
 /**
  * actions: busy() (a dialog is open), open(card), start(card), reply(card), fix(card),
- * merge(card), openWorkspace(card), move(card, delta), newTask(), search(), attention(), help().
+ * merge(card), openWorkspace(card), move(card, delta), newTask(), search(), attention(), help(),
+ * undo() (returns whether there was something to undo).
  */
 export function installShortcuts(actions) {
   let pendingG = 0
@@ -74,6 +76,7 @@ export function installShortcuts(actions) {
       return card ? step(card, ...nav[key]) : focusFirst()
     }
     if (key === '?') { handled(); return actions.help() }
+    if (key === 'u' && actions.undo()) return handled()
     if (key === '/') { handled(); return actions.search() }
     if (key === 'n') { handled(); return actions.newTask() }
     if (!card) return

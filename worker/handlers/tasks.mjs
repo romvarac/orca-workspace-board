@@ -93,9 +93,21 @@ export function installTaskHandlers(ctx) {
     })
   )
 
+  // Deletes return what they removed, so the panel can offer Undo with the restore requests below.
   orca.panels.handle('done.delete', ({ doneId }) =>
     withState((state) => {
+      const record = state.done.find((d) => d.id === doneId) ?? null
       state.done = state.done.filter((d) => d.id !== doneId)
+      return { ok: true, record }
+    })
+  )
+
+  orca.panels.handle('done.restore', ({ record }) =>
+    withState((state) => {
+      // Cleaned the way storage is, and only onto a board that still exists.
+      const [clean] = normalizeState({ boards: state.boards, done: [record] }).done
+      if (!clean) throw Object.assign(new Error('Nothing to restore'), { code: 'invalid_params' })
+      if (!state.done.some((d) => d.id === clean.id)) state.done.push(clean)
       return { ok: true }
     })
   )
@@ -122,7 +134,21 @@ export function installTaskHandlers(ctx) {
 
   orca.panels.handle('task.delete', ({ taskId }) =>
     withState((state) => {
+      const task = state.tasks.find((t) => t.id === taskId) ?? null
       state.tasks = state.tasks.filter((t) => t.id !== taskId)
+      return { ok: true, task }
+    })
+  )
+
+  orca.panels.handle('task.restore', ({ task }) =>
+    withState((state) => {
+      const [clean] = normalizeState({ boards: state.boards, tasks: [task] }).tasks
+      if (!clean) throw Object.assign(new Error('Nothing to restore, or its board is gone'), { code: 'invalid_params' })
+      if (state.tasks.length >= MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
+      if (!state.tasks.some((t) => t.id === clean.id)) {
+        state.tasks.push(clean)
+        addEntry(state, clean.id, 'Restored after delete', Date.now(), 'restored')
+      }
       return { ok: true }
     })
   )

@@ -47,6 +47,12 @@ Jira-style boards of your Orca workspaces.
   session history (counts only, never the conversation) every 10 minutes and after an agent
   finishes. Only sessions Orca links to a workspace count: an agent started from Orca (Start,
   Autopilot, Fix it, or a workspace's terminal) does; one run in a plain terminal does not.
+- **Bring in outside sessions**: agent sessions from Orca's history that belong to no workspace
+  (an agent you ran in a plain terminal) can be linked to a card in its drawer (**Link a
+  session…**, same branch first). A linked session counts toward the card's tokens, and **Resume
+  here** continues it inside the card's workspace. **Unlink** takes it back.
+- **Undo**: after you move a card (drag, ‹ ›, or `[`/`]`), delete a task or delete a Removed
+  record, a bar at the bottom offers **Undo** for 8 seconds; `u` does the same.
 - **Stats** (button in the board header): finished cards per week for 8 weeks, median cycle time
   (from start to done or merged), average time in each column, Autopilot starts, finishes and
   failures, and tokens on the board and per finished card. It is built from card history, which
@@ -92,10 +98,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.14.0
+   https://github.com/romvarac/orca-workspace-board#v0.15.0
    ```
 
-3. Select **Continue**, check that the version is `0.14.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.15.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -103,7 +109,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.14.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.15.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -299,11 +305,11 @@ races and failures around Start, Autopilot and notifications, so it needs `orca 
 - `worker/*.mjs`: the board's rules, pure and tested: `board-state.mjs` (placement, auto-moves,
   cleanup), `task-details.mjs`, `activity.mjs`, `autopilot.mjs`, `standup.mjs`, `dependencies.mjs`,
   `filters.mjs`, `quick-add.mjs`, `attention.mjs`, `review-rules.mjs`, `merge-rules.mjs`,
-  `fix-prompt.mjs`, `alerts.mjs`, `usage.mjs`, `stats.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
+  `fix-prompt.mjs`, `alerts.mjs`, `usage.mjs`, `stats.mjs`, `agents.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
   `mr-status.mjs`, `review-status.mjs`, `feedback.mjs`, `merge.mjs`
 - `panel/board.html`, `board.css`: the page
 - `panel/board.js`: state, loading, tabs, filters, cards and columns; `panel/ui.js`: what the panel files share
 - `panel/dialogs/`: board settings, Start, Fix it, Merge, Standup, Stats; `panel/views/attention.js`: Needs attention
-- `panel/card-drawer.js`, `task-drawer.js`, `shortcuts.js`: the two drawers and keyboard shortcuts
+- `panel/card-drawer.js`, `task-drawer.js`, `session-links.js`, `shortcuts.js`, `undo.js`: the two drawers, linked sessions, keyboard shortcuts and the Undo bar
 - `test/`: board rules (`board-state.test.mjs`), the worker against Orca's stand-in host
   (`worker.test.mjs`), and a smoke test that calls every panel request (`handlers-smoke.test.mjs`)

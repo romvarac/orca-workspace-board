@@ -41,7 +41,8 @@ export function defaultState() {
     tasks: [],
     done: [],
     lastSeen: {},
-    activity: {}
+    activity: {},
+    sessionLinks: {}
   }
 }
 
@@ -168,7 +169,19 @@ export function normalizeState(raw) {
       if (w && typeof w === 'object') lastSeen[id] = { name: String(w.name ?? ''), project: w.project ?? null, branch: w.branch ?? null, at: Number(w.at) || 0 }
     }
   }
-  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity) }
+  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks) }
+}
+
+export const MAX_SESSION_LINKS = 500
+
+/** Agent sessions linked to workspaces by hand: `{ [sessionId]: workspaceId }`, capped. */
+export function cleanSessionLinks(raw) {
+  const out = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [sessionId, workspaceId] of Object.entries(raw).slice(-MAX_SESSION_LINKS)) {
+    if (sessionId.length <= 200 && typeof workspaceId === 'string' && workspaceId && workspaceId.length <= 1024) out[sessionId] = workspaceId
+  }
+  return out
 }
 
 export function cleanTaskTitle(title) {

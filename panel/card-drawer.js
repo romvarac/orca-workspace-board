@@ -1,3 +1,5 @@
+import { drawSessionLinks } from './session-links.js'
+
 // The drawer for a workspace card: its agents, the latest output of a terminal, a reply box that
 // types into that terminal, and the card's history. Everything shown is set as text, never HTML.
 
@@ -122,6 +124,7 @@ async function refreshAll() {
     drawOutput(details.output)
   }
   drawHistory(details.entries)
+  await drawSessionLinks($('cSessions'), ws, { request: current.deps.request, fail, refresh: refreshAll })
 }
 
 export function closeCardDrawer() {
