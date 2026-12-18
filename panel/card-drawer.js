@@ -1,4 +1,5 @@
 import { drawSessionLinks } from './session-links.js'
+import { drawNotes } from './card-notes.js'
 
 // The drawer for a workspace card: its agents, the latest output of a terminal, a reply box that
 // types into that terminal, and the card's history. Everything shown is set as text, never HTML.
@@ -124,8 +125,35 @@ async function refreshAll() {
     drawOutput(details.output)
   }
   drawHistory(details.entries)
+  drawMeta()
   await drawSessionLinks($('cSessions'), ws, { request: current.deps.request, fail, refresh: refreshAll })
 }
+
+// Due date and notes save at once; each change reloads the board, then redraws this section.
+function drawMeta() {
+  const ws = current.ws
+  const meta = current.deps.meta(ws.id)
+  $('cDue').value = meta.due
+  const afterChange = async () => {
+    await current?.deps.reload()
+    if (current?.ws.id === ws.id) drawMeta()
+  }
+  drawNotes($('cNotes'), ws.id, meta.notes, { request: current.deps.request, fail, refresh: afterChange })
+}
+
+async function setDue(due) {
+  if (!current) return
+  try {
+    await current.deps.request('card.due', { cardId: current.ws.id, due })
+    await current.deps.reload()
+    if (current) drawMeta()
+  } catch (error) {
+    fail(error)
+  }
+}
+
+$('cDue').addEventListener('change', () => { void setDue($('cDue').value) })
+$('cDueClear').addEventListener('click', () => { void setDue('') })
 
 export function closeCardDrawer() {
   $('cardDialog').hidden = true
@@ -139,7 +167,8 @@ export function isCardDrawerOpen() {
 /**
  * Opens the drawer for a workspace. `deps`: request(name, input, timeout), showError(error),
  * prRow(pr) -> element, extraActions(ws) -> buttons (Open, Fix it), focusReply (bool), replyText
- * (text put in the reply box, never sent by itself).
+ * (text put in the reply box, never sent by itself), meta(workspaceId) -> its `{ due, notes }`
+ * after the latest reload, reload() to fetch the board again.
  */
 export async function openCardDrawer(ws, deps, focusReply = false, replyText = '') {
   current = { ws, deps, terminalId: null }

@@ -7,7 +7,9 @@ import './dialogs/standup.js'
 import './dialogs/stats.js'
 import { ATTENTION, renderAttention } from './views/attention.js'
 import { belongsTo, columnFor, doneColumn } from '../worker/board-state.mjs'
-import { byPriority, readiness } from '../worker/task-details.mjs'
+import { readiness } from '../worker/task-details.mjs'
+import { byDueThenPriority } from '../worker/card-meta.mjs'
+import { dueBadge } from './card-notes.js'
 import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
 import { drawTemplatePicker } from './task-templates.js'
 import { closeCardDrawer, openCardDrawer, updateCardDrawer } from './card-drawer.js'
@@ -284,6 +286,8 @@ import { offerUndo, undoLast } from './undo.js'
       request,
       showError,
       prRow,
+      meta: (id) => data.cardMeta?.[id] ?? { due: '', notes: [] },
+      reload: load,
       extraActions: (w) => {
         const buttons = [openButton(w)]
         if (canMerge(w)) buttons.push(mergeButton(w, true))
@@ -318,6 +322,10 @@ import { offerUndo, undoLast } from './undo.js'
     row.append(el('span', `chip ${state}`, STATUS_LABEL[state] ?? 'Idle'))
     if (missingPr) row.append(el('span', 'tag nopr', 'No PR yet'))
     if (ws.hostId && ws.hostId !== 'local') row.append(el('span', 'tag', ws.hostId.replace(/^ssh:/, 'SSH · ').replace(/^runtime:/, 'Remote · ')))
+    const extra = data.cardMeta?.[ws.id]
+    const wDue = extra && columnFor(b, ws) !== doneColumn(b) ? dueBadge(extra.due) : null
+    if (wDue) row.append(wDue)
+    if (extra?.notes?.length) row.append(noteCount(extra.notes.length))
     if (ws.usage?.tokens) {
       const used = el('span', 'tokens', `${formatTokens(ws.usage.tokens)} tokens`)
       used.title = `${ws.usage.sessions} agent ${ws.usage.sessions === 1 ? 'session' : 'sessions'}, ${ws.usage.messages} messages`
@@ -371,6 +379,12 @@ import { offerUndo, undoLast } from './undo.js'
     return card
   }
 
+  const noteCount = (n) => {
+    const tag = el('span', 'tag notes', `${n} ${n === 1 ? 'note' : 'notes'}`)
+    tag.title = 'Notes are in the card\'s details'
+    return tag
+  }
+
   function taskCard(b, t, colIndex) {
     const card = el('article', 'card task')
     card.draggable = true
@@ -392,6 +406,9 @@ import { offerUndo, undoLast } from './undo.js'
       tag.title = `Waiting on: ${waiting.map((w) => w.name).join(', ')}`
       row.append(tag)
     }
+    const tDue = taskColumn(b, t) === doneColumn(b) ? null : dueBadge(t.due)
+    if (tDue) row.append(tDue)
+    if (t.notes?.length) row.append(noteCount(t.notes.length))
     for (const l of t.labels ?? []) row.append(el('span', 'label', `#${l}`))
     if (t.checklist?.length) {
       row.append(el('span', 'progress', `${t.checklist.filter((c) => c.done).length}/${t.checklist.length} steps`))
@@ -426,6 +443,11 @@ import { offerUndo, undoLast } from './undo.js'
     const row = el('div', 'row')
     row.append(el('span', 'chip inactive', 'Removed'))
     if (d.tokens) row.append(el('span', 'tokens', `${formatTokens(d.tokens)} tokens`))
+    if (d.notes?.length) {
+      const tag = noteCount(d.notes.length)
+      tag.title = d.notes.map((n) => n.text).join('\n\n')
+      row.append(tag)
+    }
     row.append(el('span', 'when', ago(d.removedAt)))
     const acts = el('div', 'acts')
     const del = el('button', 'open', 'Delete')
@@ -445,7 +467,7 @@ import { offerUndo, undoLast } from './undo.js'
     const doneCol = doneColumn(b)
     b.columns.forEach((col, i) => {
       const cards = [
-        ...tasks.filter((t) => taskColumn(b, t) === col.id).sort(byPriority).map((t) => taskCard(b, t, i)),
+        ...tasks.filter((t) => taskColumn(b, t) === col.id).sort(byDueThenPriority).map((t) => taskCard(b, t, i)),
         ...ws.filter((w) => columnFor(b, w) === col.id)
           .sort((x, y) => (y.status?.lastActivityAt ?? 0) - (x.status?.lastActivityAt ?? 0))
           .map((w) => wsCard(b, w, i)),
@@ -565,7 +587,11 @@ import { offerUndo, undoLast } from './undo.js'
     ]
   }
   const editTask = (t) => {
-    openTaskDrawer(t, (fields) => act('task.update', fields), blockerChoices(t))
+    openTaskDrawer(t, (fields) => act('task.update', fields), blockerChoices(t), {
+      request,
+      fail: showError,
+      latestNotes: async (id) => { await load(); return data.tasks.find((x) => x.id === id)?.notes ?? [] }
+    })
     drawTemplatePicker()
   }
 
@@ -628,7 +654,7 @@ import { offerUndo, undoLast } from './undo.js'
     const templateId = none ? '' : template?.id
     const usesTemplate = !!template || (!none && !parsed.template && !!b.defaultTemplateId)
     const priority = parsed.priority ?? (usesTemplate ? null : 'medium')
-    await act('task.add', { boardId: b.id, title: parsed.title, priority, labels: parsed.labels, blockedBy: ids, templateId: parsed.template && !none && !template ? '' : templateId })
+    await act('task.add', { boardId: b.id, title: parsed.title, priority, labels: parsed.labels, blockedBy: ids, templateId: parsed.template && !none && !template ? '' : templateId, due: parsed.due })
     const problems = []
     if (missing.length) problems.push(`no single card matched after:${missing.join(', after:')} (set its blockers in Details)`)
     if (parsed.template && !none && !template) {
@@ -644,7 +670,7 @@ import { offerUndo, undoLast } from './undo.js'
     const first = $('board').querySelector('.column .list')
     if (!b || !first) return
     const input = el('input')
-    input.placeholder = 'Title, then Enter. Optional: !high #label after:card-name tpl:template'
+    input.placeholder = 'Title, then Enter. Optional: !high #label after:card due:fri tpl:template'
     input.setAttribute('aria-label', 'New task title')
     input.maxLength = 200
     first.prepend(input)

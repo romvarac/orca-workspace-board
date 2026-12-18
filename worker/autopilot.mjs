@@ -1,7 +1,8 @@
 // Autopilot: when a board's In progress column has room, start its next ready task. Pure: the
 // worker asks what to do, starts at most one task per check, and records the result.
 import { belongsTo, columnFor } from './board-state.mjs'
-import { byPriority, readiness } from './task-details.mjs'
+import { readiness } from './task-details.mjs'
+import { byDueThenPriority } from './card-meta.mjs'
 import { openBlockers } from './dependencies.mjs'
 
 /** A failed start is not retried for this long, so one broken task cannot loop. */
@@ -16,7 +17,7 @@ export function localDay(now = Date.now()) {
 const startsToday = (board, now) => (board.autopilotDay === localDay(now) ? board.autopilotCount : 0)
 
 /**
- * Next task: highest priority first, then oldest.
+ * Next task: earliest due date first (none last), then highest priority, then oldest.
  * Where a board's Autopilot stands: `off`, `paused` (a start just failed), `blocked` (a setting is
  * missing, or the workspace list is incomplete), `gated` (too much waits in In review), `full` (In progress
  * is at its limit), `capped` (daily cap used), `idle` (no ready task), or `start` with the task
@@ -55,7 +56,7 @@ export function autopilotStatus(state, board, workspaces, now = Date.now(), trun
     .filter((t) => !(t.autopilotSkipUntil > now))
     .filter((t) => !board.requireReady || readiness(t).ready)
     .filter((t) => openBlockers(state, t, workspaces).length === 0)
-    .sort(byPriority)[0]
+    .sort(byDueThenPriority)[0]
   if (!next) return { ...base, state: 'idle', reason: 'Autopilot on: no ready, unblocked task in the first column' }
   return { ...base, state: 'start', reason: `Autopilot starting ${next.title}`, taskId: next.id }
 }

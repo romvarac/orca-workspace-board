@@ -8,6 +8,7 @@ import { buildStandup } from '../standup.mjs'
 import { buildStats } from '../stats.mjs'
 import { MAX_TEMPLATES, applyTemplate, describeRepeat, dueRepeats, makeTemplate } from '../templates.mjs'
 import { localDay } from '../backup.mjs'
+import { MAX_CARD_META, MAX_NOTES, NOTE_MAX, cleanDue } from '../card-meta.mjs'
 import { cleanBlockedBy, wouldCycle } from '../dependencies.mjs'
 import { cleanLabels } from '../filters.mjs'
 
@@ -25,7 +26,9 @@ function createTask(state, board, title, template, { priority, labels, blockedBy
     ...cleanTaskDetails(from),
     labels: cleanLabels(from.labels),
     // A new task cannot be part of a circle: nothing waits on it yet.
-    blockedBy: cleanBlockedBy(blockedBy, id)
+    blockedBy: cleanBlockedBy(blockedBy, id),
+    due: '',
+    notes: []
   }
   state.tasks.push(task)
   return task
@@ -91,7 +94,7 @@ export function installTaskHandlers(ctx) {
 
   // A new task; quick add may also give its priority, labels and blockers.
   // A template, when given, fills in the details; the priority and labels given here win or add on.
-  orca.panels.handle('task.add', ({ boardId, title, priority, labels, blockedBy, templateId }) =>
+  orca.panels.handle('task.add', ({ boardId, title, priority, labels, blockedBy, templateId, due }) =>
     withState((state) => {
       const board = findBoard(state, boardId)
       const clean = cleanTaskTitle(title)
@@ -102,8 +105,54 @@ export function installTaskHandlers(ctx) {
       const template = wanted ? state.templates.find((t) => t.id === wanted) ?? null : null
       if (templateId && !template) throw Object.assign(new Error('That template no longer exists'), { code: 'conflict' })
       const task = createTask(state, board, clean, template, { priority, labels, blockedBy })
+      task.due = cleanDue(due)
       addEntry(state, task.id, template ? `Task created from template "${template.name}"` : 'Task created', Date.now(), 'created')
       return { ok: true, taskId: task.id }
+    })
+  )
+
+  // Notes and due dates work on any card: a task keeps them, a workspace keeps them in cardMeta.
+  const metaOf = (state, cardId) => {
+    const task = state.tasks.find((t) => t.id === cardId)
+    if (task) return task
+    if (!ctx.lastList.some((w) => w.id === cardId)) throw Object.assign(new Error('That card no longer exists'), { code: 'conflict' })
+    if (!state.cardMeta[cardId] && Object.keys(state.cardMeta).length >= MAX_CARD_META) {
+      throw Object.assign(new Error('Too many cards with notes or due dates'), { code: 'invalid_params' })
+    }
+    return (state.cardMeta[cardId] ??= { due: '', notes: [] })
+  }
+  const tidyMeta = (state, cardId) => {
+    const meta = state.cardMeta[cardId]
+    if (meta && !meta.due && !meta.notes.length) delete state.cardMeta[cardId]
+  }
+
+  orca.panels.handle('card.note', ({ cardId, text }) =>
+    withState((state) => {
+      const clean = String(text ?? '').trim().slice(0, NOTE_MAX)
+      if (!clean) throw Object.assign(new Error('A note needs some text'), { code: 'invalid_params' })
+      const meta = metaOf(state, cardId)
+      meta.notes = [...meta.notes, { id: newId('note'), text: clean, at: Date.now() }].slice(-MAX_NOTES)
+      addEntry(state, cardId, `Note: ${clean.length > 80 ? `${clean.slice(0, 79)}…` : clean}`, Date.now(), 'note')
+      return { ok: true }
+    })
+  )
+
+  orca.panels.handle('card.noteDelete', ({ cardId, noteId }) =>
+    withState((state) => {
+      const meta = metaOf(state, cardId)
+      meta.notes = meta.notes.filter((n) => n.id !== noteId)
+      tidyMeta(state, cardId)
+      return { ok: true }
+    })
+  )
+
+  orca.panels.handle('card.due', ({ cardId, due }) =>
+    withState((state) => {
+      const meta = metaOf(state, cardId)
+      meta.due = cleanDue(due)
+      tidyMeta(state, cardId)
+      addEntry(state, cardId, meta.due ? `Due date set to ${meta.due}` : 'Due date removed', Date.now(), 'edited')
+      return { ok: true }
     })
   )
 
@@ -145,7 +194,7 @@ export function installTaskHandlers(ctx) {
     })
   )
 
-  orca.panels.handle('task.update', ({ taskId, title, blockedBy, labels, ...details }) =>
+  orca.panels.handle('task.update', ({ taskId, title, blockedBy, labels, due, ...details }) =>
     withState((state) => {
       const task = state.tasks.find((t) => t.id === taskId)
       if (!task) throw Object.assign(new Error('That task no longer exists'), { code: 'conflict' })
@@ -157,6 +206,7 @@ export function installTaskHandlers(ctx) {
         task.blockedBy = clean
       }
       if (labels !== undefined) task.labels = cleanLabels(labels)
+      if (due !== undefined) task.due = cleanDue(due)
       const cleanTitle = cleanTaskTitle(title)
       if (cleanTitle) task.title = cleanTitle
       Object.assign(task, cleanTaskDetails(details))

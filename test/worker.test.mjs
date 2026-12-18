@@ -337,3 +337,23 @@ test('a template that repeats today adds its task once when the worker starts', 
   assert.match(saved().templates[0].lastRun, /^\d{4}-\d{2}-\d{2}$/)
   await worker.deactivate()
 })
+
+test('notes and due dates stay with a card from task to workspace to Removed record', async () => {
+  const ws = row('identity:wt2:local:a', 'login')
+  const { worker, saved } = await mount({ storage: storageWith({}, [readyTask('t1', 'Login')]), results: { 'workspace.list': { workspaces: [ws], truncated: false } } })
+  await worker.request('board.snapshot')
+  await worker.request('task.update', { taskId: 't1', due: '2026-12-24' })
+  await worker.request('card.note', { cardId: 't1', text: 'Ask Ana about the SSO edge case' })
+  assert.deepEqual([saved().tasks[0].due, saved().tasks[0].notes.map((n) => n.text)], ['2026-12-24', ['Ask Ana about the SSO edge case']])
+  assert.equal(saved().activity.t1.at(-1).text, 'Note: Ask Ana about the SSO edge case')
+
+  await worker.request('card.note', { cardId: ws.id, text: 'Waiting on design' })
+  await worker.request('card.due', { cardId: ws.id, due: '2026-12-31' })
+  assert.deepEqual(saved().cardMeta[ws.id].due, '2026-12-31')
+  const noteId = saved().cardMeta[ws.id].notes[0].id
+  await worker.request('card.noteDelete', { cardId: ws.id, noteId })
+  await worker.request('card.due', { cardId: ws.id, due: '' })
+  assert.equal(saved().cardMeta[ws.id], undefined)
+  await assert.rejects(worker.request('card.note', { cardId: 'nobody', text: 'x' }), /no longer exists/)
+  await worker.deactivate()
+})

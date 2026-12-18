@@ -1,5 +1,6 @@
 // A short standup text for one board: what got done, went to review or started in a period, what
 // needs attention now, and what is stuck. Built from card history; pure.
+import { dueStatus } from './card-meta.mjs'
 import { belongsTo, columnFor, doneColumn } from './board-state.mjs'
 
 const STUCK_MS = 3 * 86400000
@@ -62,11 +63,18 @@ export function buildStandup(state, board, workspaces, hours = 24, now = Date.no
     }
   }
 
+  // Due: overdue, today and the next 2 days, for cards not yet in the last column.
+  const due = []
+  const dueLine = (name, d) => { const st = dueStatus(d, now); if (st && st.state !== 'later') due.push({ days: st.days, line: `- ${name}: ${st.label.toLowerCase()}` }) }
+  for (const t of state.tasks.filter((x) => x.boardId === board.id && x.col !== done)) dueLine(t.title, t.due)
+  for (const w of live) if (columnFor(board, w) !== done) dueLine(names.get(w.id), state.cardMeta?.[w.id]?.due)
+
   const blocks = [`Standup: ${board.name} (${sinceLabel(hours)})`]
   const add = (title, lines) => { if (lines.length) blocks.push(`${title}\n${lines.join('\n')}`) }
   add('Done', sections.done)
   add('In review', sections.review)
   add('Started', sections.started)
+  add('Due', due.sort((x, y) => x.days - y.days).map((d) => d.line))
   add('Needs attention now', attention)
   add('Stuck', stuck)
   if (blocks.length === 1) blocks.push('Nothing moved, and nothing needs attention.')

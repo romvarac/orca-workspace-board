@@ -157,6 +157,8 @@
       <option value="medium">Medium</option>
       <option value="low">Low</option>
     </select>
+    <label for="tDue">Due date (optional)</label>
+    <input id="tDue" type="date">
     <label for="tLabels">Labels (comma-separated)</label>
     <input id="tLabels" placeholder="bug, backend" maxlength="200">
     <label for="tDescription">Description: what to build and why</label>
@@ -171,6 +173,10 @@
       <legend>Checklist</legend>
       <ul id="tChecklist" class="checklist"></ul>
       <input id="tNewStep" placeholder="Add a step, then Enter" maxlength="200" aria-label="New checklist step">
+    </fieldset>
+    <fieldset>
+      <legend>Notes (saved as you add them)</legend>
+      <div id="tNotes"></div>
     </fieldset>
     <fieldset>
       <legend>Templates</legend>
@@ -234,6 +240,16 @@
     <section aria-labelledby="cAgentsTitle">
       <h3 id="cAgentsTitle">Agents</h3>
       <ul id="cAgents" class="agents"></ul>
+    </section>
+
+    <section aria-labelledby="cNotesTitle">
+      <h3 id="cNotesTitle">Due date and notes</h3>
+      <div class="row-buttons">
+        <label for="cDue">Due</label>
+        <input id="cDue" type="date">
+        <button id="cDueClear" type="button">Clear</button>
+      </div>
+      <div id="cNotes"></div>
     </section>
 
     <section aria-labelledby="cSessionsTitle">

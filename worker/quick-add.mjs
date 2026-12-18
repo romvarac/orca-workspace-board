@@ -1,19 +1,26 @@
 // Quick add: one line sets a new task's title, priority, labels and blockers. Pure.
-//   Fix login !high #bug #backend after:build-api tpl:bug
+//   Fix login !high #bug #backend after:build-api tpl:bug due:fri
 import { workspaceNameFor } from './board-state.mjs'
 import { cleanLabels } from './filters.mjs'
+import { parseDueWord } from './card-meta.mjs'
 
 const PRIORITY_WORDS = { high: 'high', h: 'high', medium: 'medium', m: 'medium', low: 'low', l: 'low' }
 
-/** Splits a line into `{ title, priority, labels, after, template }`; words it does not know stay in the title. */
-export function parseQuickAdd(line) {
+/** Splits a line into `{ title, priority, labels, after, template, due }`; words it does not know stay in the title. */
+export function parseQuickAdd(line, now = Date.now()) {
   const words = String(line ?? '').trim().split(/\s+/).filter(Boolean)
   const title = []
   let priority = null
   const labels = []
   const after = []
   let template = null
+  let due = ''
   for (const word of words) {
+    const d = /^due:(.+)$/i.exec(word)
+    if (d && parseDueWord(d[1], now)) {
+      due = parseDueWord(d[1], now)
+      continue
+    }
     const t = /^tpl:(.+)$/i.exec(word)
     if (t) {
       template = t[1]
@@ -35,7 +42,7 @@ export function parseQuickAdd(line) {
     }
     title.push(word)
   }
-  return { title: title.join(' '), priority, labels: cleanLabels(labels), after, template }
+  return { title: title.join(' '), priority, labels: cleanLabels(labels), after, template, due }
 }
 
 /**

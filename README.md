@@ -14,10 +14,10 @@ You need Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.18.0
+   https://github.com/romvarac/orca-workspace-board#v0.19.0
    ```
 
-3. Select **Continue**, check that the version is `0.18.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.19.0`, then **Install**.
 4. Read the access it asks for (see [What it can access](#what-it-can-access)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar.
 
@@ -26,7 +26,7 @@ Plugin panels only show next to an open workspace, so open one first.
 Or from a terminal, while Orca is running:
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.18.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.19.0"
 # It prints the access it needs and an approval code. Run it again with --approve <code>.
 ```
 
@@ -63,10 +63,15 @@ Or from a terminal, while Orca is running:
 - **Priority**: High, Medium or Low. Columns sort by priority, and you can filter on it.
 - **Labels**: tag tasks, then filter on a label.
 - **Blocked by**: a task can wait for other cards. It can't start until they are done.
+- **Due dates**: give a task a due date. Cards show "Due Fri", "Due today" or "Overdue 2d".
+  Overdue and due-today cards appear in Needs attention, the Standup lists what is due, and
+  Autopilot takes the soonest due task first. Starting a task keeps its due date on the workspace.
+- **Notes**: add short notes to any card (task or workspace) in its details. They stay until you
+  delete them, follow a task when it starts, and stay on the Removed record after.
 - **Quick add**: set everything in one line:
 
   ```
-  Fix login !high #bug #backend after:build-api tpl:bug
+  Fix login !high #bug #backend after:build-api due:fri tpl:bug
   ```
 
   | Write | To |
@@ -74,6 +79,7 @@ Or from a terminal, while Orca is running:
   | `!high`, `!medium`, `!low` (or `!h`, `!m`, `!l`) | set the priority |
   | `#word` | add a label |
   | `after:name` | wait for the card with that name |
+  | `due:fri`, `due:today`, `due:tomorrow`, `due:+3d`, `due:2026-12-31` | set a due date |
   | `tpl:name` | start from a template (`tpl:none` for no template) |
 
 - **Templates**: in a task's **Details**, save its description, criteria, checklist, priority and
@@ -287,6 +293,7 @@ make test        # or: orca plugin test .
 - `test/board-state.test.mjs`: the board's rules. Also runs with plain `node --test`.
 - `test/worker.test.mjs`: the real worker against Orca's stand-in host (`orca/testing`).
 - `test/handlers-smoke.test.mjs`: calls every request the panel makes.
+- `test/panel-syntax.test.mjs`: checks every panel file parses, since nothing else loads them outside Orca.
 
 ### Files
 
@@ -300,5 +307,5 @@ make test        # or: orca plugin test .
 | `panel/board.html`, `board.css`, `board.js`, `ui.js` | the page: tabs, filters, cards and columns |
 | `panel/dialogs/` | board settings, backup, Start, Fix it, Merge, Standup, Stats |
 | `panel/views/attention.js` | the Needs attention tab |
-| `panel/*.js` | the card and task drawers, templates, linked sessions, shortcuts and Undo |
+| `panel/*.js` | the card and task drawers, notes, templates, linked sessions, shortcuts and Undo |
 | `test/` | the tests above |

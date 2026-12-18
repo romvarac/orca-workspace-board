@@ -1,13 +1,14 @@
 // Everything waiting on the person, across all boards: one row per workspace or task, each with
 // why it needs attention and what to do. Pure, so the panel builds the list and tests check it.
-import { belongsTo, columnFor } from './board-state.mjs'
+import { belongsTo, columnFor, doneColumn } from './board-state.mjs'
 import { mergeEligibility } from './merge-rules.mjs'
 import { needsPr } from './review-rules.mjs'
+import { dueStatus } from './card-meta.mjs'
 
 const STUCK_MS = 3 * 86400000
 const FIX_LABELS = new Set(['Changes requested', 'Open threads', 'Conflicts'])
 // Most urgent first: an agent blocked on you beats a red build beats a review to act on.
-const ORDER = ['needs-you', 'ci-failing', 'changes', 'ready-to-merge', 'no-pr', 'stuck', 'autopilot-failed']
+const ORDER = ['needs-you', 'ci-failing', 'changes', 'due', 'ready-to-merge', 'no-pr', 'stuck', 'autopilot-failed']
 
 const isLocal = (ws) => !ws.hostId || ws.hostId === 'local'
 const days = (ms) => Math.floor(ms / 86400000)
@@ -23,6 +24,9 @@ export function attentionItems(data, now = Date.now()) {
     if (pr?.state === 'OPEN' && pr.checks === 'failing') reasons.push({ key: 'ci-failing', label: 'CI failing', action: isLocal(ws) ? 'fix' : 'open' })
     if (pr?.state === 'OPEN' && FIX_LABELS.has(pr.label)) reasons.push({ key: 'changes', label: pr.label, action: isLocal(ws) ? 'fix' : 'open' })
     if (isLocal(ws) && mergeEligibility(pr).ok) reasons.push({ key: 'ready-to-merge', label: 'Ready to merge', action: 'merge' })
+    const wsDue = dueStatus(data.cardMeta?.[ws.id]?.due, now)
+    const finished = boards.length > 0 && boards.every((b) => columnFor(b, ws) === doneColumn(b))
+    if (!finished && (wsDue?.state === 'overdue' || wsDue?.state === 'today')) reasons.push({ key: 'due', label: wsDue.label, action: 'open' })
     const firstCol = boards[0] ? columnFor(boards[0], ws) : null
     if (needsPr(ws, firstCol)) reasons.push({ key: 'no-pr', label: 'No PR yet', action: 'ask-pr' })
     for (const board of boards) {
@@ -38,18 +42,13 @@ export function attentionItems(data, now = Date.now()) {
     if (reasons.length) items.push({ kind: 'workspace', id: ws.id, name: ws.name, project: ws.project ?? '', boards: boards.map((b) => b.name), reasons, ws })
   }
   for (const task of data.tasks) {
-    if (task.autopilotSkipUntil > now) {
-      const board = data.boards.find((b) => b.id === task.boardId)
-      items.push({
-        kind: 'task',
-        id: task.id,
-        name: task.title,
-        project: '',
-        boards: board ? [board.name] : [],
-        reasons: [{ key: 'autopilot-failed', label: 'Autopilot could not start it', action: 'details' }],
-        task
-      })
-    }
+    const board = data.boards.find((b) => b.id === task.boardId)
+    const reasons = []
+    const due = dueStatus(task.due, now)
+    const inDone = board && task.col === doneColumn(board)
+    if (!inDone && (due?.state === 'overdue' || due?.state === 'today')) reasons.push({ key: 'due', label: due.label, action: 'details' })
+    if (task.autopilotSkipUntil > now) reasons.push({ key: 'autopilot-failed', label: 'Autopilot could not start it', action: 'details' })
+    if (reasons.length) items.push({ kind: 'task', id: task.id, name: task.title, project: '', boards: board ? [board.name] : [], reasons, task })
   }
   const rank = (item) => Math.min(...item.reasons.map((r) => ORDER.indexOf(r.key)))
   return items.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))

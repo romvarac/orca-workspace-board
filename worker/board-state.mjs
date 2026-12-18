@@ -1,5 +1,6 @@
 // Pure board logic: no Orca calls, so it can be checked with plain Node.
 import { cleanTemplates } from './templates.mjs'
+import { cleanCardMeta, cleanDue, cleanNotes } from './card-meta.mjs'
 import { cleanTaskDetails, cleanTemplate } from './task-details.mjs'
 import { addEntry, cleanActivity } from './activity.mjs'
 import { cleanReviewers } from './review-rules.mjs'
@@ -44,7 +45,8 @@ export function defaultState() {
     lastSeen: {},
     activity: {},
     sessionLinks: {},
-    templates: []
+    templates: [],
+    cardMeta: {}
   }
 }
 
@@ -152,6 +154,8 @@ export function normalizeState(raw) {
           ...(Number(t.autopilotSkipUntil) > 0 ? { autopilotSkipUntil: Number(t.autopilotSkipUntil) } : {}),
           blockedBy: cleanBlockedBy(t.blockedBy, t.id),
           labels: cleanLabels(t.labels),
+          due: cleanDue(t.due),
+          notes: cleanNotes(t.notes),
           ...cleanTaskDetails(t)
         }))
         .slice(0, MAX_TASKS)
@@ -167,7 +171,8 @@ export function normalizeState(raw) {
           project: cleanText(d.project, TITLE_MAX),
           branch: cleanText(d.branch, TITLE_MAX),
           removedAt: Number(d.removedAt) || Date.now(),
-          tokens: Number(d.tokens) || 0
+          tokens: Number(d.tokens) || 0,
+          notes: cleanNotes(d.notes)
         }))
         .slice(-MAX_DONE)
     : []
@@ -177,7 +182,7 @@ export function normalizeState(raw) {
       if (w && typeof w === 'object') lastSeen[id] = { name: String(w.name ?? ''), project: w.project ?? null, branch: w.branch ?? null, at: Number(w.at) || 0 }
     }
   }
-  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates) }
+  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates), cardMeta: cleanCardMeta(raw.cardMeta) }
 }
 
 export const MAX_SESSION_LINKS = 500
@@ -323,9 +328,12 @@ export function archiveRemoved(state, removals, usage = new Map()) {
       if (state.done.some((d) => d.boardId === board.id && d.workspaceId === id)) continue
       // Keep its token use, so stats still count it once the workspace is gone.
       const tokens = usage.get(id)?.tokens ?? 0
-      state.done.push({ id: newId('done'), boardId: board.id, workspaceId: id, name: seen.name, project: seen.project ?? '', branch: seen.branch ?? '', removedAt, tokens })
+      // Its notes stay with the record; its due date has no meaning once the work is gone.
+      const notes = state.cardMeta?.[id]?.notes ?? []
+      state.done.push({ id: newId('done'), boardId: board.id, workspaceId: id, name: seen.name, project: seen.project ?? '', branch: seen.branch ?? '', removedAt, tokens, notes })
       changed = true
     }
+    if (state.cardMeta) delete state.cardMeta[id]
     delete state.lastSeen[id]
   }
   return changed

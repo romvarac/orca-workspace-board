@@ -1,9 +1,10 @@
 // The task details drawer: title, description, acceptance criteria and a checklist.
 import { CHECKLIST_MAX, readiness } from '../worker/task-details.mjs'
+import { drawNotes } from './card-notes.js'
 
 const $ = (id) => document.getElementById(id)
 
-let current = null // { task, checklist, blockedBy, candidates, onSave }
+let current = null // { task, checklist, blockedBy, candidates, onSave, notesDeps }
 
 function drawChecklist() {
   const list = $('tChecklist')
@@ -68,9 +69,12 @@ function drawBlockers() {
 /**
  * Opens the drawer for `task`; `onSave(fields)` stores the edit and returns a promise.
  * `candidates` are the other cards of its board it may wait on: `{ id, name, kind }`.
+ * `notesDeps`: request, fail, and latestNotes(taskId) after a reload, for the notes section.
  */
-export function openTaskDrawer(task, onSave, candidates = []) {
-  current = { task, checklist: (task.checklist ?? []).map((c) => ({ ...c })), blockedBy: [...(task.blockedBy ?? [])], candidates, onSave }
+export function openTaskDrawer(task, onSave, candidates = [], notesDeps = null) {
+  current = { task, checklist: (task.checklist ?? []).map((c) => ({ ...c })), blockedBy: [...(task.blockedBy ?? [])], candidates, onSave, notesDeps }
+  $('tDue').value = task.due ?? ''
+  drawTaskNotes(task.notes ?? [])
   $('tTitle').value = task.title
   $('tDescription').value = task.description ?? ''
   $('tCriteria').value = task.criteria ?? ''
@@ -105,6 +109,18 @@ export function fillFromTemplate(template) {
   drawChecklist()
 }
 
+// Notes save at once (they are not part of Save): redraw them from the reloaded board.
+function drawTaskNotes(notes) {
+  const deps = current?.notesDeps
+  if (!deps) return
+  const taskId = current.task.id
+  drawNotes($('tNotes'), taskId, notes, {
+    request: deps.request,
+    fail: deps.fail,
+    refresh: async () => { if (current?.task.id === taskId) drawTaskNotes(await deps.latestNotes(taskId)) }
+  })
+}
+
 export function isTaskDrawerOpen() {
   return !$('taskDialog').hidden
 }
@@ -133,6 +149,7 @@ $('taskForm').addEventListener('submit', async (e) => {
     checklist: current.checklist,
     priority: $('tPriority').value,
     labels: $('tLabels').value,
+    due: $('tDue').value,
     blockedBy: current.blockedBy
   })
   close()

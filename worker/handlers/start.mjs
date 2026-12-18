@@ -66,6 +66,8 @@ export function installStart(ctx) {
       }
       try {
         await withState((state) => {
+          const started = state.tasks.find((t) => t.id === taskId)
+          if (started?.due || started?.notes?.length) state.cardMeta[workspaceId] = { due: started.due, notes: started.notes }
           state.tasks = state.tasks.filter((t) => t.id !== taskId)
           handOverBlocker(state, taskId, workspaceId)
           carryActivity(state, taskId, workspaceId)

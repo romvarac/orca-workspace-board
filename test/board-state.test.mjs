@@ -739,9 +739,9 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
 
 test('quick add pulls priority, labels and blockers out of one line', () => {
   assert.deepEqual(parseQuickAdd('Fix login !high #Bug #backend after:build-api after:db'), {
-    title: 'Fix login', priority: 'high', labels: ['bug', 'backend'], after: ['build-api', 'db'], template: null
+    title: 'Fix login', priority: 'high', labels: ['bug', 'backend'], after: ['build-api', 'db'], template: null, due: ''
   })
-  assert.deepEqual(parseQuickAdd('Use C# !now and email#tag'), { title: 'Use C# !now and email#tag', priority: null, labels: [], after: [], template: null })
+  assert.deepEqual(parseQuickAdd('Use C# !now and email#tag'), { title: 'Use C# !now and email#tag', priority: null, labels: [], after: [], template: null, due: '' })
   assert.equal(parseQuickAdd('Tidy up !l').priority, 'low')
   assert.equal(parseQuickAdd('  ').title, '')
 })
@@ -867,7 +867,7 @@ test('templates are cleaned, found by tpl: word, and fill a new task', () => {
   assert.deepEqual(['bug-fix', 'bug', 'bu', 'bump', 'nothing'].map((w) => findTemplate(all, w)?.id ?? null), ['tpl1', 'tpl1', null, 'tpl2', null])
   assert.deepEqual(applyTemplate(bug, { labels: ['ui'] }).labels, ['bug', 'ui'])
   assert.equal(applyTemplate(bug, { priority: 'low' }).priority, 'low')
-  assert.deepEqual(parseQuickAdd('Login breaks tpl:bug !low'), { title: 'Login breaks', priority: 'low', labels: [], after: [], template: 'bug' })
+  assert.deepEqual(parseQuickAdd('Login breaks tpl:bug !low'), { title: 'Login breaks', priority: 'low', labels: [], after: [], template: 'bug', due: '' })
 })
 
 import { cleanRepeat, describeRepeat, dueRepeats } from '../worker/templates.mjs'
@@ -887,4 +887,32 @@ test('repeating templates are due on their day only, once, and only for a board 
   ], [true, false, true, false, false, false])
   assert.deepEqual([cleanRepeat({ kind: 'monthly', date: 31 }), cleanRepeat({ kind: 'weekly', day: 0 })], [null, { kind: 'weekly', day: 0 }])
   assert.deepEqual([describeRepeat({ kind: 'weekly', day: 1 }), describeRepeat({ kind: 'monthly', date: 1 })], ['every Monday', 'on day 1 of each month'])
+})
+
+import { byDueThenPriority, cleanDue, dueStatus, parseDueWord } from '../worker/card-meta.mjs'
+
+test('due dates are checked, described and parsed from quick add words', () => {
+  const wed = new Date(2026, 11, 16, 10).getTime() // Wednesday 16 Dec 2026
+  assert.deepEqual([cleanDue('2026-02-30'), cleanDue('2026-12-24'), cleanDue('soon')], ['', '2026-12-24', ''])
+  assert.deepEqual(['2026-12-14', '2026-12-16', '2026-12-17', '2026-12-18'].map((d) => dueStatus(d, wed).state), ['overdue', 'today', 'soon', 'soon'])
+  assert.equal(dueStatus('2026-12-14', wed).label, 'Overdue 2d')
+  assert.equal(dueStatus('', wed), null)
+  assert.deepEqual(['today', 'tomorrow', 'fri', 'wed', '+10d', '2027-01-05', 'nope'].map((w) => parseDueWord(w, wed)),
+    ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-16', '2026-12-26', '2027-01-05', ''])
+  assert.deepEqual(parseQuickAdd('Ship it due:fri !high', wed), { title: 'Ship it', priority: 'high', labels: [], after: [], template: null, due: '2026-12-18' })
+})
+
+test('the soonest due date goes first, then priority; overdue tasks need attention', () => {
+  const t = (id, due, priority, createdAt = 1) => ({ id, due, priority, createdAt })
+  const sorted = [t('none-high', '', 'high'), t('late', '2026-12-30', 'low'), t('soon', '2026-12-17', 'low'), t('soon-high', '2026-12-17', 'high')].sort(byDueThenPriority)
+  assert.deepEqual(sorted.map((x) => x.id), ['soon-high', 'soon', 'late', 'none-high'])
+
+  const now = new Date(2026, 11, 16, 10).getTime()
+  const board = makeBoard({ name: 'B' }, { id: 'b' })
+  const data = { boards: [board], workspaces: [], cardMeta: {}, tasks: [
+    { id: 'a', boardId: 'b', title: 'Overdue', due: '2026-12-10', col: 'todo' },
+    { id: 'c', boardId: 'b', title: 'Done already', due: '2026-12-10', col: 'done' },
+    { id: 'd', boardId: 'b', title: 'Later', due: '2026-12-30', col: 'todo' }
+  ] }
+  assert.deepEqual(attentionItems(data, now).map((i) => [i.name, i.reasons[0].label]), [['Overdue', 'Overdue 6d']])
 })
