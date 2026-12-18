@@ -15,6 +15,17 @@ async function refreshInfo() {
   } catch {
     $('bkUndo').hidden = true
   }
+  // The worker keeps the boards as each of the last 7 days began.
+  const select = $('bkDays')
+  select.textContent = ''
+  let days = []
+  try { days = await request('backup.days') } catch {}
+  for (const d of days) {
+    select.append(new Option(`${new Date(d.savedAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · ${d.boards} boards, ${d.tasks} tasks`, d.day))
+  }
+  if (!days.length) select.append(new Option('None yet', ''))
+  select.disabled = !days.length
+  $('bkDayRestore').disabled = !days.length
 }
 
 // The panel shares the worker's storage, so it reads the boards directly: no size cap on requests.
@@ -47,7 +58,11 @@ $('bkFile').onchange = async () => {
   chosen = parsed
   const s = read.summary
   const when = s.exportedAt ? ` saved ${new Date(s.exportedAt).toLocaleString()}` : ''
-  note(`Backup${when}: ${s.boards} boards, ${s.tasks} tasks, ${s.records} records, history for ${s.cardsWithHistory} cards. Restoring replaces everything on your boards now.`)
+  const warnings = [
+    s.autopilotBoards.length ? `Autopilot was on for ${s.autopilotBoards.join(', ')}; it will be off after the restore.` : '',
+    s.customPromptBoards.length ? `Check the prompt template of ${s.customPromptBoards.join(', ')} before starting agents: it is not the default.` : ''
+  ].filter(Boolean).join(' ')
+  note(`Backup${when}: ${s.boards} boards, ${s.tasks} tasks, ${s.records} records, history for ${s.cardsWithHistory} cards. Restoring replaces everything on your boards now. ${warnings}`.trim())
   $('bkConfirm').hidden = false
 }
 
@@ -70,6 +85,28 @@ $('bkConfirm').onclick = async () => {
   }
 }
 
+$('bkDayRestore').onclick = async () => {
+  const day = $('bkDays').value
+  if (!day) return
+  // Two clicks: the first says what will happen, the second restores.
+  if ($('bkDayRestore').dataset.armed !== day) {
+    $('bkDayRestore').dataset.armed = day
+    $('bkDayRestore').textContent = 'Click again to replace all my boards'
+    return
+  }
+  delete $('bkDayRestore').dataset.armed
+  $('bkDayRestore').textContent = 'Restore that day'
+  try {
+    const { summary } = await request('backup.restoreDay', { day })
+    note(`Restored ${summary.boards} boards and ${summary.tasks} tasks from that day. Undo the restore to get the boards it replaced.`)
+    await ui.load()
+    await refreshInfo()
+  } catch (error) {
+    showError(error)
+  }
+}
+$('bkDays').onchange = () => { delete $('bkDayRestore').dataset.armed; $('bkDayRestore').textContent = 'Restore that day' }
+
 $('bkUndo').onclick = async () => {
   try {
     await request('backup.revert')
@@ -81,4 +118,10 @@ $('bkUndo').onclick = async () => {
   }
 }
 
-$('editBoard').addEventListener('click', () => { chosen = null; $('bkConfirm').hidden = true; note(NOTE); void refreshInfo() })
+$('editBoard').addEventListener('click', () => {
+  chosen = null
+  $('bkConfirm').hidden = true
+  $('bkDays').onchange()
+  note(NOTE)
+  void refreshInfo()
+})

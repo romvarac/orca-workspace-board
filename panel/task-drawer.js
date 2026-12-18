@@ -83,6 +83,28 @@ export function openTaskDrawer(task, onSave, candidates = []) {
   $('tDescription').focus()
 }
 
+/** The editor's current details, as a template would keep them. */
+export function currentDetails() {
+  return {
+    description: $('tDescription').value,
+    criteria: $('tCriteria').value,
+    checklist: current?.checklist ?? [],
+    priority: $('tPriority').value,
+    labels: $('tLabels').value
+  }
+}
+
+/** Puts a template's details into the open editor (saved only with Save). */
+export function fillFromTemplate(template) {
+  if (!current) return
+  $('tDescription').value = template.description
+  $('tCriteria').value = template.criteria
+  $('tPriority').value = template.priority
+  $('tLabels').value = template.labels.join(', ')
+  current.checklist = template.checklist.map((c) => ({ ...c }))
+  drawChecklist()
+}
+
 export function isTaskDrawerOpen() {
   return !$('taskDialog').hidden
 }

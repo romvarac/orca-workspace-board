@@ -59,7 +59,15 @@ Jira-style boards of your Orca workspaces.
 - **Backup and restore** (in board settings): **Save a backup…** writes every board, task, record
   and card history to a JSON file. **Restore from a backup…** shows what the file holds and asks
   before replacing your boards; the boards it replaced are kept, so **Undo the last restore**
-  puts them back.
+  puts them back. A restored file always has Autopilot off, and the preview names boards whose
+  prompt template is not the default, since a file may come from someone else.
+- **Automatic daily backup**: the first time the board is used each day, it keeps a copy of all
+  boards in the plugin's own storage, for the last 7 days. **Automatic backup from** in board
+  settings restores one of those days (two clicks), and that restore can be undone too.
+- **Task templates**: in a task's details, **Save these details as a template** keeps its
+  description, criteria, checklist, priority and labels under a name; **Fill from a template…**
+  puts them into another task. Quick add takes `tpl:name` (or the start of a name), e.g.
+  `Login breaks tpl:bug !high`. Templates are shared by all boards.
 - **Stats** (button in the board header): finished cards per week for 8 weeks, median cycle time
   (from start to done or merged), average time in each column, Autopilot starts, finishes and
   failures, and tokens on the board and per finished card. It is built from card history, which
@@ -105,10 +113,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.16.0
+   https://github.com/romvarac/orca-workspace-board#v0.17.0
    ```
 
-3. Select **Continue**, check that the version is `0.16.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.17.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -116,7 +124,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.16.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.17.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -308,15 +316,15 @@ races and failures around Start, Autopilot and notifications, so it needs `orca 
 - `worker/handlers/`: what the panel can ask the worker, by feature: `tasks.mjs` (boards and tasks),
   `start.mjs` (Start and Autopilot), `review.mjs` (request status, reviewers, Fix it, Merge),
   `drawer.mjs` (card drawer and Reply), `announce.mjs` (notifications and the status bar),
-  `usage.mjs` (token use from agent session history), `backup.mjs` (restore and undo a restore)
+  `usage.mjs` (token use from agent session history), `backup.mjs` (restores, daily backups)
 - `worker/*.mjs`: the board's rules, pure and tested: `board-state.mjs` (placement, auto-moves,
   cleanup), `task-details.mjs`, `activity.mjs`, `autopilot.mjs`, `standup.mjs`, `dependencies.mjs`,
   `filters.mjs`, `quick-add.mjs`, `attention.mjs`, `review-rules.mjs`, `merge-rules.mjs`,
-  `fix-prompt.mjs`, `alerts.mjs`, `usage.mjs`, `stats.mjs`, `agents.mjs`, `backup.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
+  `fix-prompt.mjs`, `alerts.mjs`, `usage.mjs`, `stats.mjs`, `agents.mjs`, `backup.mjs`, `templates.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
   `mr-status.mjs`, `review-status.mjs`, `feedback.mjs`, `merge.mjs`
 - `panel/board.html`, `board.css`: the page
 - `panel/board.js`: state, loading, tabs, filters, cards and columns; `panel/ui.js`: what the panel files share
 - `panel/dialogs/`: board settings, backup, Start, Fix it, Merge, Standup, Stats; `panel/views/attention.js`: Needs attention
-- `panel/card-drawer.js`, `task-drawer.js`, `session-links.js`, `shortcuts.js`, `undo.js`: the two drawers, linked sessions, keyboard shortcuts and the Undo bar
+- `panel/card-drawer.js`, `task-drawer.js`, `task-templates.js`, `session-links.js`, `shortcuts.js`, `undo.js`: the two drawers, linked sessions, keyboard shortcuts and the Undo bar
 - `test/`: board rules (`board-state.test.mjs`), the worker against Orca's stand-in host
   (`worker.test.mjs`), and a smoke test that calls every panel request (`handlers-smoke.test.mjs`)

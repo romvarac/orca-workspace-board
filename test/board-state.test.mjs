@@ -739,9 +739,9 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
 
 test('quick add pulls priority, labels and blockers out of one line', () => {
   assert.deepEqual(parseQuickAdd('Fix login !high #Bug #backend after:build-api after:db'), {
-    title: 'Fix login', priority: 'high', labels: ['bug', 'backend'], after: ['build-api', 'db']
+    title: 'Fix login', priority: 'high', labels: ['bug', 'backend'], after: ['build-api', 'db'], template: null
   })
-  assert.deepEqual(parseQuickAdd('Use C# !now and email#tag'), { title: 'Use C# !now and email#tag', priority: null, labels: [], after: [] })
+  assert.deepEqual(parseQuickAdd('Use C# !now and email#tag'), { title: 'Use C# !now and email#tag', priority: null, labels: [], after: [], template: null })
   assert.equal(parseQuickAdd('Tidy up !l').priority, 'low')
   assert.equal(parseQuickAdd('  ').title, '')
 })
@@ -843,4 +843,29 @@ test('Done cards older than the board setting are archived, unknown times never 
     [false, true, false, false])
   assert.equal(isArchived(makeBoard({ name: 'B', archiveAfterDays: 0 }), 1, 400 * day), false)
   assert.equal(makeBoard({ name: 'B', archiveAfterDays: 9999 }).archiveAfterDays, 365)
+})
+
+import { addDailyBackup } from '../worker/backup.mjs'
+
+test('daily backups keep the first state of a day and the newest seven days', () => {
+  const day = 86400000
+  const base = new Date(2026, 11, 1, 9).getTime()
+  let list = []
+  for (let i = 0; i < 9; i++) list = addDailyBackup(list, { n: i }, base + i * day)
+  assert.equal(addDailyBackup(list, { n: 'later' }, base + 8 * day + 3600000), null)
+  assert.deepEqual(list.map((e) => e.state.n), [2, 3, 4, 5, 6, 7, 8])
+  assert.equal(list.at(-1).day, '2026-12-09')
+})
+
+import { applyTemplate, cleanTemplates, findTemplate, makeTemplate } from '../worker/templates.mjs'
+
+test('templates are cleaned, found by tpl: word, and fill a new task', () => {
+  const bug = makeTemplate({ name: ' Bug  fix ', description: 'Repro steps', criteria: 'Test added', checklist: [{ text: 'Write a failing test', done: true }], priority: 'high', labels: ['bug'] }, 'tpl1')
+  assert.deepEqual(bug, { id: 'tpl1', name: 'Bug fix', description: 'Repro steps', criteria: 'Test added', checklist: [{ text: 'Write a failing test', done: false }], priority: 'high', labels: ['bug'] })
+  assert.equal(makeTemplate({ name: '  ' }, 'x'), null)
+  const all = cleanTemplates([bug, makeTemplate({ name: 'Bump deps' }, 'tpl2'), { id: 'bad' }])
+  assert.deepEqual(['bug-fix', 'bug', 'bu', 'bump', 'nothing'].map((w) => findTemplate(all, w)?.id ?? null), ['tpl1', 'tpl1', null, 'tpl2', null])
+  assert.deepEqual(applyTemplate(bug, { labels: ['ui'] }).labels, ['bug', 'ui'])
+  assert.equal(applyTemplate(bug, { priority: 'low' }).priority, 'low')
+  assert.deepEqual(parseQuickAdd('Login breaks tpl:bug !low'), { title: 'Login breaks', priority: 'low', labels: [], after: [], template: 'bug' })
 })

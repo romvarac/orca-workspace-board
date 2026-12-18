@@ -265,3 +265,43 @@ test('a file that is not a backup is refused and changes nothing', async () => {
   assert.equal(readBackup({ format: 'workspace-board-backup', formatVersion: 1, state: { boards: [] } }).error, 'This backup has no boards in it.')
   await worker.deactivate()
 })
+
+test('a restored backup file never leaves Autopilot on, and names boards to check', async () => {
+  const backup = makeBackup(normalizeState({ boards: [{ id: 'x', name: 'Theirs', autopilot: true, promptTemplate: 'Do something else' }] }), 0)
+  const { worker, saved } = await mount({ storage: { ...storageWith({ name: 'Mine' }), [RESTORE_STAGING_KEY]: backup }, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  const { summary } = await worker.request('backup.restore')
+  assert.deepEqual([summary.autopilotBoards, summary.customPromptBoards], [['Theirs'], ['Theirs']])
+  assert.equal(saved().boards[0].autopilot, false)
+  await worker.deactivate()
+})
+
+test('the worker keeps the first state of each day, and a day can be restored', async () => {
+  const { host, worker, saved } = await mount({ storage: storageWith({ name: 'Morning' }), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  await worker.request('board.snapshot')
+  const days = await worker.request('backup.days')
+  assert.equal(days.length, 1)
+  assert.deepEqual([days[0].boards, host.data().storage['daily-backups'][0].state.boards[0].name], [1, 'Morning'])
+
+  const id = saved().boards[0].id
+  await worker.request('board.save', { boardId: id, board: { ...saved().boards[0], name: 'Renamed later' } })
+  await worker.request('backup.restoreDay', { day: days[0].day })
+  assert.equal(saved().boards[0].name, 'Morning')
+  await assert.rejects(worker.request('backup.restoreDay', { day: '1999-01-01' }), /no backup from that day/)
+  await worker.deactivate()
+})
+
+test('a task added from a template gets its details, and saving a name again replaces it', async () => {
+  const { worker, saved } = await mount({ storage: storageWith(), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  const { templateId } = await worker.request('template.save', { template: { name: 'Bug', description: 'Steps to reproduce', criteria: 'A test covers it', priority: 'high', labels: ['bug'] } })
+  const again = await worker.request('template.save', { template: { name: 'bug', description: 'Newer steps', criteria: 'A test covers it', labels: ['bug'] } })
+  assert.deepEqual([again.templateId, again.replaced, saved().templates.length], [templateId, true, 1])
+
+  await worker.request('task.add', { boardId: 'b', title: 'Login breaks', labels: ['ui'], templateId })
+  const task = saved().tasks.at(-1)
+  assert.deepEqual([task.title, task.description, task.criteria, task.priority, task.labels], ['Login breaks', 'Newer steps', 'A test covers it', 'medium', ['bug', 'ui']])
+  assert.equal(saved().activity[task.id].at(-1).text, 'Task created from template "bug"')
+
+  await worker.request('template.delete', { templateId })
+  await assert.rejects(worker.request('task.add', { boardId: 'b', title: 'X', templateId }), /template no longer exists/)
+  await worker.deactivate()
+})

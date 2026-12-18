@@ -1,4 +1,5 @@
 // Pure board logic: no Orca calls, so it can be checked with plain Node.
+import { cleanTemplates } from './templates.mjs'
 import { cleanTaskDetails, cleanTemplate } from './task-details.mjs'
 import { addEntry, cleanActivity } from './activity.mjs'
 import { cleanReviewers } from './review-rules.mjs'
@@ -42,7 +43,8 @@ export function defaultState() {
     done: [],
     lastSeen: {},
     activity: {},
-    sessionLinks: {}
+    sessionLinks: {},
+    templates: []
   }
 }
 
@@ -173,7 +175,7 @@ export function normalizeState(raw) {
       if (w && typeof w === 'object') lastSeen[id] = { name: String(w.name ?? ''), project: w.project ?? null, branch: w.branch ?? null, at: Number(w.at) || 0 }
     }
   }
-  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks) }
+  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates) }
 }
 
 export const MAX_SESSION_LINKS = 500

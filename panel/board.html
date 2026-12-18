@@ -99,6 +99,11 @@
         <input id="bkFile" type="file" accept=".json,application/json" hidden>
       </div>
         <button id="bkConfirm" type="button" class="danger" hidden>Replace all my boards with this backup</button>
+      </div>
+      <div class="row-buttons">
+        <label for="bkDays">Automatic backup from</label>
+        <select id="bkDays"></select>
+        <button id="bkDayRestore" type="button">Restore that day</button>
       <p id="bkNote" class="muted">A restore replaces every board here; the boards it replaces are kept until you undo it or restore again.</p>
     </fieldset>
     <div class="actions">
@@ -164,6 +169,18 @@
       <legend>Checklist</legend>
       <ul id="tChecklist" class="checklist"></ul>
       <input id="tNewStep" placeholder="Add a step, then Enter" maxlength="200" aria-label="New checklist step">
+    </fieldset>
+    <fieldset>
+      <legend>Templates</legend>
+      <div class="row-buttons">
+        <select id="tTplPick" aria-label="Fill from a template"></select>
+        <button id="tTplDelete" type="button" hidden>Delete this template</button>
+      </div>
+      <div class="row-buttons">
+        <input id="tTplName" placeholder="Name, e.g. Bug fix" maxlength="40" aria-label="Template name">
+        <button id="tTplSave" type="button">Save these details as a template</button>
+      </div>
+      <p id="tTplNote" class="muted">Filling from a template replaces the description, criteria, checklist, priority and labels above. Quick add takes <code>tpl:name</code> too.</p>
     </fieldset>
     <p id="tReady" class="muted"></p>
     <div class="actions">

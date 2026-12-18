@@ -25,6 +25,8 @@ import { installBackup } from './handlers/backup.mjs'
 const REFRESH_DEBOUNCE_MS = 400
 // The status bar keeps this worker running, so a light refresh keeps its counts current.
 const STATUS_REFRESH_MS = 60 * 1000
+// How often the worker checks whether today's automatic backup is taken.
+const DAILY_BACKUP_CHECK_MS = 60 * 60 * 1000
 
 // The worker's repeating timers, stopped by deactivate when Orca (or a test) stops the worker.
 const timers = new Set()
@@ -91,7 +93,9 @@ export default async function activate(orca) {
   const { runAutopilot } = installStart(ctx)
   installTaskHandlers(ctx)
   installDrawer(ctx)
-  installBackup(ctx)
+  const { dailyBackup } = installBackup(ctx)
+  void dailyBackup()
+  every(DAILY_BACKUP_CHECK_MS, () => void dailyBackup())
   const { refreshUsage, usageIsStale } = installUsage(ctx)
 
   // Agent runs that started since the last snapshot: workspace id -> when the run started.

@@ -1,18 +1,24 @@
 // Quick add: one line sets a new task's title, priority, labels and blockers. Pure.
-//   Fix login !high #bug #backend after:build-api
+//   Fix login !high #bug #backend after:build-api tpl:bug
 import { workspaceNameFor } from './board-state.mjs'
 import { cleanLabels } from './filters.mjs'
 
 const PRIORITY_WORDS = { high: 'high', h: 'high', medium: 'medium', m: 'medium', low: 'low', l: 'low' }
 
-/** Splits a line into `{ title, priority, labels, after }`; words it does not know stay in the title. */
+/** Splits a line into `{ title, priority, labels, after, template }`; words it does not know stay in the title. */
 export function parseQuickAdd(line) {
   const words = String(line ?? '').trim().split(/\s+/).filter(Boolean)
   const title = []
   let priority = null
   const labels = []
   const after = []
+  let template = null
   for (const word of words) {
+    const t = /^tpl:(.+)$/i.exec(word)
+    if (t) {
+      template = t[1]
+      continue
+    }
     const p = /^!(\w+)$/.exec(word)
     if (p && PRIORITY_WORDS[p[1].toLowerCase()]) {
       priority = PRIORITY_WORDS[p[1].toLowerCase()]
@@ -29,7 +35,7 @@ export function parseQuickAdd(line) {
     }
     title.push(word)
   }
-  return { title: title.join(' '), priority, labels: cleanLabels(labels), after }
+  return { title: title.join(' '), priority, labels: cleanLabels(labels), after, template }
 }
 
 /**

@@ -9,6 +9,7 @@ import { ATTENTION, renderAttention } from './views/attention.js'
 import { belongsTo, columnFor, doneColumn } from '../worker/board-state.mjs'
 import { byPriority, readiness } from '../worker/task-details.mjs'
 import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
+import { drawTemplatePicker } from './task-templates.js'
 import { closeCardDrawer, openCardDrawer, updateCardDrawer } from './card-drawer.js'
 import { ASK_FOR_PR_TEXT, needsPr } from '../worker/review-rules.mjs'
 import { attentionItems } from '../worker/attention.mjs'
@@ -17,6 +18,7 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
 import { QUICK_FILTERS, isArchived, passesFilters, taskFlags, workspaceFlags } from '../worker/filters.mjs'
 import './dialogs/backup.js'
 import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
+import { findTemplate } from '../worker/templates.mjs'
 import { formatTokens } from '../worker/usage.mjs'
 import { offerUndo, undoLast } from './undo.js'
 
@@ -562,7 +564,10 @@ import { offerUndo, undoLast } from './undo.js'
       ...data.workspaces.filter((w) => belongsTo(b, w)).map((w) => ({ id: w.id, name: w.name, kind: 'workspace' }))
     ]
   }
-  const editTask = (t) => openTaskDrawer(t, (fields) => act('task.update', fields), blockerChoices(t))
+  const editTask = (t) => {
+    openTaskDrawer(t, (fields) => act('task.update', fields), blockerChoices(t))
+    drawTemplatePicker()
+  }
 
 
 
@@ -616,10 +621,17 @@ import { offerUndo, undoLast } from './undo.js'
       ...data.workspaces.filter((w) => belongsTo(b, w)).map((w) => ({ id: w.id, name: w.name }))
     ]
     const { ids, missing } = resolveAfter(parsed.after, choices)
-    await act('task.add', { boardId: b.id, title: parsed.title, priority: parsed.priority ?? 'medium', labels: parsed.labels, blockedBy: ids })
-    if (missing.length) {
-      showError({ message: `Task added, but no single card matched after:${missing.join(', after:')}. Set its blockers in Details.` })
+    const template = parsed.template ? findTemplate(data.templates ?? [], parsed.template) : null
+    // Without a template the task is medium unless the line said otherwise; with one, the template decides.
+    const priority = parsed.priority ?? (template ? null : 'medium')
+    await act('task.add', { boardId: b.id, title: parsed.title, priority, labels: parsed.labels, blockedBy: ids, templateId: template?.id })
+    const problems = []
+    if (missing.length) problems.push(`no single card matched after:${missing.join(', after:')} (set its blockers in Details)`)
+    if (parsed.template && !template) {
+      const names = (data.templates ?? []).map((t) => t.name).join(', ')
+      problems.push(`no single template matched tpl:${parsed.template} (${names ? `templates: ${names}` : 'none saved yet'})`)
     }
+    if (problems.length) showError({ message: `Task added, but ${problems.join('; and ')}.` })
   }
 
   // Add a task card: a small inline prompt in the first column.
@@ -628,7 +640,7 @@ import { offerUndo, undoLast } from './undo.js'
     const first = $('board').querySelector('.column .list')
     if (!b || !first) return
     const input = el('input')
-    input.placeholder = 'Title, then Enter. Optional: !high #label after:card-name'
+    input.placeholder = 'Title, then Enter. Optional: !high #label after:card-name tpl:template'
     input.setAttribute('aria-label', 'New task title')
     input.maxLength = 200
     first.prepend(input)
