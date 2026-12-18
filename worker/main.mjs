@@ -13,7 +13,7 @@ import {
   rememberWorkspaces
 } from './board-state.mjs'
 import { pruneActivity } from './activity.mjs'
-import { autopilotStatus } from './autopilot.mjs'
+import { autopilotStatus, localDay } from './autopilot.mjs'
 import { installTaskHandlers } from './handlers/tasks.mjs'
 import { installStart } from './handlers/start.mjs'
 import { installReview } from './handlers/review.mjs'
@@ -21,10 +21,13 @@ import { installDrawer } from './handlers/drawer.mjs'
 import { installAnnounce } from './handlers/announce.mjs'
 import { installUsage } from './handlers/usage.mjs'
 import { installBackup } from './handlers/backup.mjs'
+import { DIGEST_LAST_KEY, buildDigest, digestIsDue } from './digest.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 // The status bar keeps this worker running, so a light refresh keeps its counts current.
 const STATUS_REFRESH_MS = 60 * 1000
+// How often the worker checks whether the morning digest is due.
+const DIGEST_CHECK_MS = 5 * 60 * 1000
 // How often the worker checks whether today's automatic backup is taken.
 const DAILY_BACKUP_CHECK_MS = 60 * 60 * 1000
 
@@ -142,6 +145,18 @@ export default async function activate(orca) {
   }
 
   orca.panels.handle('board.snapshot', () => snapshot())
+
+  // The morning digest: once a day, at or after the time set in the plugin's settings. The day is
+  // recorded before sending, so a failed send is not retried every few minutes.
+  async function maybeDigest() {
+    const now = Date.now()
+    if (!digestIsDue(await orca.settings.get('digestTime'), await orca.storage.get(DIGEST_LAST_KEY), now)) return
+    await orca.storage.set(DIGEST_LAST_KEY, localDay(now))
+    await orca.host.call('notifications.show', buildDigest(await snapshot(), now))
+  }
+  const digest = () => { void maybeDigest().catch((e) => orca.log(`digest failed: ${e.message}`)) }
+  digest()
+  every(DIGEST_CHECK_MS, digest)
   every(STATUS_REFRESH_MS, () => { void snapshot().catch((e) => orca.log(`status refresh failed: ${e.message}`)) })
   every(PR_POLL_MS, () => { void pollPrs().catch((e) => orca.log(`PR poll failed: ${e.message}`)) })
 

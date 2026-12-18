@@ -1,5 +1,6 @@
 // Start a task: the dialog that creates a workspace and starts an agent on the task.
 import { $, request, showError, store, START_TIMEOUT_MS, ui } from '../ui.js'
+import { closable } from '../overlay.js'
 import { workspaceNameFor } from '../../worker/board-state.mjs'
 import { fillPrompt, readiness } from '../../worker/task-details.mjs'
 import { openBlockers } from '../../worker/dependencies.mjs'
@@ -43,7 +44,8 @@ export async function openStart(b, t) {
 }
 const closeStart = () => { $('startDialog').hidden = true; starting = null }
 $('sCancel').onclick = closeStart
-$('startDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeStart() })
+$('sClose').onclick = closeStart
+closable('startDialog', closeStart)
 $('startForm').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (!starting || !$('sProject').value) return

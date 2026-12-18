@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "workspace-board",
   "name": "Workspace Board",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "Jira-style boards of your Orca workspaces: columns from Todo to Done, live agent status on each card, drag to move, several boards, a full-width tab, and task cards for work with no workspace yet.",
   "engines": {
     "orca": ">=1.4.259"
@@ -88,6 +88,12 @@
         "title": "Notify when Autopilot starts a task",
         "type": "boolean",
         "default": true
+      },
+      {
+        "key": "digestTime",
+        "title": "Morning digest time, such as 08:30: one notification a day on what waits on you (empty = none)",
+        "type": "string",
+        "default": ""
       }
     ]
   },

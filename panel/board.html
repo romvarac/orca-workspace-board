@@ -121,7 +121,10 @@
 </div>
 <div id="startDialog" class="overlay" hidden>
   <form id="startForm" class="dialog" role="dialog" aria-labelledby="startTitle">
-    <h2 id="startTitle">Start task</h2>
+    <div class="drawer-head">
+      <h2 id="startTitle">Start task</h2>
+      <button id="sClose" type="button" aria-label="Close without saving" title="Close (Esc)">✕</button>
+    </div>
     <p class="muted" id="startTask"></p>
     <label for="sProject">Project</label>
     <select id="sProject" required></select>
@@ -151,7 +154,10 @@
 </div>
 <div id="taskDialog" class="overlay" hidden>
   <form id="taskForm" class="dialog" role="dialog" aria-labelledby="taskDlgTitle">
-    <h2 id="taskDlgTitle">Task</h2>
+    <div class="drawer-head">
+      <h2 id="taskDlgTitle">Task</h2>
+      <button id="tClose" type="button" aria-label="Close without saving" title="Close (Esc)">✕</button>
+    </div>
     <label for="tTitle">Title</label>
     <input id="tTitle" maxlength="200" required>
     <label for="tPriority">Priority</label>
@@ -207,7 +213,10 @@
 </div>
 <div id="fixDialog" class="overlay" hidden>
   <form id="fixForm" class="dialog" role="dialog" aria-labelledby="fixTitle">
-    <h2 id="fixTitle">Fix it</h2>
+    <div class="drawer-head">
+      <h2 id="fixTitle">Fix it</h2>
+      <button id="xClose" type="button" aria-label="Close without saving" title="Close (Esc)">✕</button>
+    </div>
     <p class="muted" id="fixWhat"></p>
     <label for="xAgent">Agent</label>
     <select id="xAgent"></select>
@@ -309,7 +318,10 @@
 </div>
 <div id="mergeDialog" class="overlay" hidden>
   <form id="mergeForm" class="dialog" role="dialog" aria-labelledby="mTitle">
-    <h2 id="mTitle">Merge</h2>
+    <div class="drawer-head">
+      <h2 id="mTitle">Merge</h2>
+      <button id="mClose" type="button" aria-label="Close without saving" title="Close (Esc)">✕</button>
+    </div>
     <p id="mWhat"></p>
     <label for="mMethod">How to merge</label>
     <select id="mMethod">

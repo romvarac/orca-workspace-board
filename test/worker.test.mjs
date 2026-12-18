@@ -25,9 +25,10 @@ function storageWith(board = {}, tasks = []) {
   return { [STORE_KEY]: normalizeState({ boards: [{ id: 'b', name: 'Team', ...board }], tasks }) }
 }
 
-async function mount({ storage, results }) {
+async function mount({ storage, results, settings }) {
   const host = mockHost({
     storage,
+    ...(settings ? { settings } : {}),
     results: { 'notifications.show': { delivered: true }, 'statusBar.update': { ok: true }, ...results }
   })
   const worker = await mountWorker(await import('../worker/main.mjs'), { host })
@@ -356,4 +357,29 @@ test('notes and due dates stay with a card from task to workspace to Removed rec
   assert.equal(saved().cardMeta[ws.id], undefined)
   await assert.rejects(worker.request('card.note', { cardId: 'nobody', text: 'x' }), /no longer exists/)
   await worker.deactivate()
+})
+
+test('the morning digest is sent once a day when its time has passed, and never when off', async () => {
+  const quiet = await mount({ storage: storageWith(), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  await quiet.worker.request('board.snapshot')
+  await settle(20)
+  assert.equal(quiet.host.callsOf('notifications.show').length, 0)
+  await quiet.worker.deactivate()
+
+  const storage = storageWith({}, [{ ...readyTask('t1', 'Invoice export'), due: '2000-01-01' }])
+  const { host, worker } = await mount({ storage, settings: { digestTime: '00:00' }, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  await worker.request('board.snapshot')
+  await settle(20)
+  const sent = host.callsOf('notifications.show')
+  assert.equal(sent.length, 1)
+  assert.match(sent[0].title, /^Board: 1 overdue$/)
+  assert.match(host.data().storage['digest-last'], /^\d{4}-\d{2}-\d{2}$/)
+  await worker.deactivate()
+
+  // Started again the same day: already sent.
+  const again = await mount({ storage: host.data().storage, settings: { digestTime: '00:00' }, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  await again.worker.request('board.snapshot')
+  await settle(20)
+  assert.equal(again.host.callsOf('notifications.show').length, 0)
+  await again.worker.deactivate()
 })

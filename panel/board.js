@@ -23,6 +23,7 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
 import { findTemplate } from '../worker/templates.mjs'
 import { formatTokens } from '../worker/usage.mjs'
 import { offerUndo, undoLast } from './undo.js'
+import { closable } from './overlay.js'
 
 {
   const POLL_MS = 30000
@@ -616,7 +617,7 @@ import { offerUndo, undoLast } from './undo.js'
   }
   $('keysHelp').onclick = showHelp
   $('hClose').onclick = () => { $('helpDialog').hidden = true }
-  $('helpDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('helpDialog').hidden = true })
+  closable('helpDialog', () => { $('helpDialog').hidden = true })
   installShortcuts({
     busy: anyDialogOpen,
     undo: () => undoLast(),

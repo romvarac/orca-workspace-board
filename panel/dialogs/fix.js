@@ -1,5 +1,6 @@
 // Fix it: the dialog that restarts an agent with review comments and failing checks.
 import { $, el, request, showError, store, START_TIMEOUT_MS, ui } from '../ui.js'
+import { closable } from '../overlay.js'
 import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '../../worker/fix-prompt.mjs'
 
 // Fix it: start the agent again in a workspace with what reviewers and CI said.
@@ -66,7 +67,8 @@ export async function openFix(ws) {
 }
 const closeFix = () => { $('fixDialog').hidden = true; fixing = null; fixFeedback = null }
 $('xCancel').onclick = closeFix
-$('fixDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFix() })
+$('xClose').onclick = closeFix
+closable('fixDialog', closeFix)
 $('fixForm').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (!fixing) return

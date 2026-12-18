@@ -1,5 +1,6 @@
 // The standup summary dialog.
 import { $, request, showError, ui } from '../ui.js'
+import { closable } from '../overlay.js'
 
 // Standup summary: built by the worker from card history, copied as plain text.
 async function loadStandup() {
@@ -18,7 +19,7 @@ async function loadStandup() {
 $('standup').onclick = () => { $('standupDialog').hidden = false; void loadStandup(); $('suPeriod').focus() }
 $('suPeriod').onchange = () => { void loadStandup() }
 $('suClose').onclick = () => { $('standupDialog').hidden = true }
-$('standupDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('standupDialog').hidden = true })
+closable('standupDialog', () => { $('standupDialog').hidden = true })
 $('suCopy').onclick = async () => {
   const text = $('suText')
   text.focus()

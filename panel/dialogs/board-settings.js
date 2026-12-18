@@ -1,5 +1,6 @@
 // The New board and Board settings dialog.
 import { $, el, request, showError, store, ui } from '../ui.js'
+import { closable } from '../overlay.js'
 import { FACTORY_COLUMNS as FACTORY } from '../../worker/board-state.mjs'
 import { DEFAULT_PROMPT_TEMPLATE } from '../../worker/task-details.mjs'
 
@@ -129,13 +130,5 @@ $('fDelete').onclick = async () => {
   closeDialog()
   await ui.act('board.delete', { boardId: id })
 }
-// Escape closes it wherever focus is, and so does a click on the dark area around the form. The
-// click must start there too, so selecting text in a field and letting go outside does not close it.
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('dialog').hidden) closeDialog() })
-let downOnBackdrop = false
-$('dialog').addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === $('dialog') })
-$('dialog').addEventListener('click', (e) => {
-  if (downOnBackdrop && e.target === $('dialog')) closeDialog()
-  downOnBackdrop = false
-})
+closable('dialog', closeDialog)
 $('editBoard').onclick = () => { const b = ui.board(); if (b) openDialog(b) }

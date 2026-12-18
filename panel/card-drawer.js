@@ -1,5 +1,6 @@
 import { drawSessionLinks } from './session-links.js'
 import { drawNotes } from './card-notes.js'
+import { closable } from './overlay.js'
 
 // The drawer for a workspace card: its agents, the latest output of a terminal, a reply box that
 // types into that terminal, and the card's history. Everything shown is set as text, never HTML.
@@ -197,7 +198,7 @@ export function updateCardDrawer(ws) {
 }
 
 $('cClose').onclick = closeCardDrawer
-$('cardDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCardDrawer() })
+closable('cardDialog', closeCardDrawer)
 $('cRefresh').onclick = () => { refreshAll().catch((error) => fail(error)) }
 $('cTerminal').onchange = () => { selectTerminal($('cTerminal').value).catch((error) => fail(error)) }
 $('cReplyForm').addEventListener('submit', async (e) => {

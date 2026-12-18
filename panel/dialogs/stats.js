@@ -1,5 +1,6 @@
 // The Stats dialog: a board's throughput, cycle time, time per column, Autopilot and tokens.
 import { $, el, request, showError, ui } from '../ui.js'
+import { closable } from '../overlay.js'
 import { formatTokens } from '../../worker/usage.mjs'
 import { formatDuration } from '../../worker/stats.mjs'
 
@@ -68,4 +69,4 @@ async function openStats() {
 
 $('stats').onclick = () => { void openStats() }
 $('stClose').onclick = () => { $('statsDialog').hidden = true }
-$('statsDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('statsDialog').hidden = true })
+closable('statsDialog', () => { $('statsDialog').hidden = true })

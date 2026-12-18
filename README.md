@@ -14,10 +14,10 @@ You need Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.19.1
+   https://github.com/romvarac/orca-workspace-board#v0.20.0
    ```
 
-3. Select **Continue**, check that the version is `0.19.1`, then **Install**.
+3. Select **Continue**, check that the version is `0.20.0`, then **Install**.
 4. Read the access it asks for (see [What it can access](#what-it-can-access)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar.
 
@@ -26,7 +26,7 @@ Plugin panels only show next to an open workspace, so open one first.
 Or from a terminal, while Orca is running:
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.19.1"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.20.0"
 # It prints the access it needs and an approval code. Run it again with --approve <code>.
 ```
 
@@ -39,6 +39,8 @@ Or from a terminal, while Orca is running:
 - **Add task** adds a task card. **Details** on a task holds its description, acceptance criteria
   and checklist. **Start** creates a workspace and starts an agent on it.
 - Want more room? Open the board as a full tab: **+ → New Workspace Board** in Orca's tab bar.
+- Every form and drawer closes with **✕**, **Escape**, or a click on the dark area around it.
+  Closing never saves.
 
 ## Features
 
@@ -127,6 +129,10 @@ Or from a terminal, while Orca is running:
 - **Notifications** when an agent needs you, CI fails, or a request is approved or merged. Turn
   each on or off in **Settings → Plugins → Workspace Board**.
 - **Status bar** count, such as `1 needs you · 2 CI failing`. Click it to jump there.
+- **Morning digest**: one notification a day at a time you choose, such as
+  `Board: 2 overdue · 1 due today · 1 need you`, naming the most urgent cards. Set the time
+  (such as `08:30`) in **Settings → Plugins → Workspace Board**; leave it empty for none. If
+  Orca opens after that time, it comes then; a day Orca stays closed is skipped.
 
 ### Safety nets
 
@@ -224,6 +230,7 @@ reviewers and merges. It sends nothing anywhere else.
 | Asks reviewers | you listed reviewers for that board; once per request, never retried in a loop |
 | Adds recurring tasks | a template repeats on that day (it adds a task; it does not start an agent unless Autopilot is on) |
 | Keeps daily backups | once a day, in its own storage |
+| Shows the morning digest | you set a digest time; once a day |
 
 ### Things that need your confirmation
 

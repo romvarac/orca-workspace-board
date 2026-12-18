@@ -1,5 +1,6 @@
 // Merge from the board: the Merge button and its confirm dialog.
 import { $, el, request, showError, store, ui } from '../ui.js'
+import { closable } from '../overlay.js'
 import { closeCardDrawer } from '../card-drawer.js'
 import { mergeEligibility } from '../../worker/merge-rules.mjs'
 
@@ -27,7 +28,8 @@ export function openMerge(ws) {
 }
 const closeMerge = () => { $('mergeDialog').hidden = true; merging = null }
 $('mCancel').onclick = closeMerge
-$('mergeDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMerge() })
+$('mClose').onclick = closeMerge
+closable('mergeDialog', closeMerge)
 $('mergeForm').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (!merging) return

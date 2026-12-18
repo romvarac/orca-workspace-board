@@ -916,3 +916,33 @@ test('the soonest due date goes first, then priority; overdue tasks need attenti
   ] }
   assert.deepEqual(attentionItems(data, now).map((i) => [i.name, i.reasons[0].label]), [['Overdue', 'Overdue 6d']])
 })
+
+import { buildDigest, digestIsDue, parseDigestTime } from '../worker/digest.mjs'
+
+test('the digest goes out once a day, at or after the set time', () => {
+  const at = (h, m) => new Date(2026, 11, 16, h, m).getTime()
+  assert.deepEqual(['8:30', '08:30', '24:00', '8.30', ''].map(parseDigestTime), [510, 510, null, null, null])
+  assert.deepEqual([
+    digestIsDue('08:30', '', at(8, 29)),
+    digestIsDue('08:30', '', at(8, 30)),
+    digestIsDue('08:30', '', at(14, 0)),
+    digestIsDue('08:30', '2026-12-16', at(9, 0)),
+    digestIsDue('08:30', '2026-12-15', at(9, 0)),
+    digestIsDue('', '', at(9, 0))
+  ], [false, true, true, false, true, false])
+})
+
+test('the digest counts what waits, most urgent names first', () => {
+  const now = new Date(2026, 11, 16, 9).getTime()
+  const board = makeBoard({ name: 'B' }, { id: 'b' })
+  const data = { boards: [board], cardMeta: {}, tasks: [
+    { id: 'a', boardId: 'b', title: 'Invoice export', due: '2026-12-14', col: 'todo' },
+    { id: 'c', boardId: 'b', title: 'Release notes', due: '2026-12-16', col: 'todo' }
+  ], workspaces: [{ id: 'w', name: 'login', status: { state: 'permission' }, hostId: 'local' }] }
+  board.source = { kind: 'all' }
+  assert.deepEqual(buildDigest(data, now), {
+    title: 'Board: 1 overdue · 1 due today · 1 need you',
+    body: 'First: login (Agent needs you); Invoice export (Overdue 2d); Release notes (Due today)'
+  })
+  assert.equal(buildDigest({ boards: [board], tasks: [], workspaces: [], cardMeta: {} }, now).title, 'Board: nothing waiting on you')
+})

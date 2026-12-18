@@ -1,6 +1,7 @@
 // The task details drawer: title, description, acceptance criteria and a checklist.
 import { CHECKLIST_MAX, readiness } from '../worker/task-details.mjs'
 import { drawNotes } from './card-notes.js'
+import { closable } from './overlay.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -137,7 +138,8 @@ $('tNewStep').addEventListener('keydown', (e) => {
   drawChecklist()
 })
 $('tCancel').onclick = close
-$('taskDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+$('tClose').onclick = close
+closable('taskDialog', close)
 $('taskForm').addEventListener('submit', async (e) => {
   e.preventDefault()
   if (!current) return
