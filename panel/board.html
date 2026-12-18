@@ -16,6 +16,7 @@
   <div class="tools">
     <input id="search" type="search" placeholder="Search workspaces" aria-label="Search workspaces">
     <select id="project" aria-label="Project"><option value="">All projects</option></select>
+    <select id="label" aria-label="Label"><option value="">All labels</option></select>
     <select id="priority" aria-label="Task priority">
       <option value="">All priorities</option>
       <option value="high">High priority</option>
@@ -28,6 +29,7 @@
     <button id="keysHelp" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
   </div>
 </header>
+<div id="quick" class="quick" role="group" aria-label="Quick filters"></div>
 <p id="msg" role="status" hidden></p>
 <main id="board" aria-label="Board columns"></main>
 
@@ -134,6 +136,8 @@
       <option value="medium">Medium</option>
       <option value="low">Low</option>
     </select>
+    <label for="tLabels">Labels (comma-separated)</label>
+    <input id="tLabels" placeholder="bug, backend" maxlength="200">
     <label for="tDescription">Description: what to build and why</label>
     <textarea id="tDescription" rows="6" maxlength="8000"></textarea>
     <label for="tCriteria">Acceptance criteria: how to tell it is done</label>

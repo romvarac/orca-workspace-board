@@ -8,6 +8,8 @@ import { ASK_FOR_PR_TEXT, needsPr } from '../worker/review-rules.mjs'
 import { attentionItems } from '../worker/attention.mjs'
 import { openBlockers } from '../worker/dependencies.mjs'
 import { SHORTCUTS, installShortcuts } from './shortcuts.js'
+import { QUICK_FILTERS, passesFilters, taskFlags, workspaceFlags } from '../worker/filters.mjs'
+import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
 
 {
   const POLL_MS = 30000
@@ -88,13 +90,18 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
       .filter((w) => !project || w.project === project)
       .filter((w) => !q || `${w.name} ${w.branch ?? ''} ${w.project ?? ''}`.toLowerCase().includes(q))
     const priority = $('priority').value
+    const filters = { quick: quickOn, label: $('label').value }
+    const filtering = quickOn.size > 0 || !!filters.label
     const tasks = data.tasks.filter((t) => t.boardId === b.id)
       .filter((t) => !project && (!q || t.title.toLowerCase().includes(q)))
       .filter((t) => !priority || (t.priority ?? 'medium') === priority)
-    const done = (data.done ?? []).filter((d) => d.boardId === b.id)
+      .filter((t) => passesFilters(taskFlags(data, t, data.workspaces), t.labels, filters))
+    const shownWs = ws.filter((w) => passesFilters(workspaceFlags(b, w), undefined, filters))
+    // Removed records match no filter, so they show only while nothing is filtered.
+    const done = (filtering ? [] : (data.done ?? [])).filter((d) => d.boardId === b.id)
       .filter((d) => !project || d.project === project)
       .filter((d) => !q || `${d.name} ${d.branch} ${d.project}`.toLowerCase().includes(q))
-    return { ws, tasks, done }
+    return { ws: shownWs, tasks, done }
   }
 
   function renderTabs() {
@@ -127,8 +134,46 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
     nav.append(add)
   }
 
+  // Quick filters (toggles, remembered) and the label filter.
+  let quickOn = new Set()
+  try { quickOn = new Set(JSON.parse(store.get('quick') || '[]')) } catch {}
+  function renderQuick() {
+    const bar = $('quick')
+    bar.textContent = ''
+    for (const f of QUICK_FILTERS) {
+      const button = el('button', null, f.label)
+      button.type = 'button'
+      button.setAttribute('aria-pressed', String(quickOn.has(f.key)))
+      button.onclick = () => {
+        if (quickOn.has(f.key)) quickOn.delete(f.key)
+        else quickOn.add(f.key)
+        store.set('quick', JSON.stringify([...quickOn]))
+        render()
+      }
+      bar.append(button)
+    }
+    if (quickOn.size || $('label').value) {
+      const clear = el('button', 'clear', 'Clear filters')
+      clear.type = 'button'
+      clear.onclick = () => { quickOn.clear(); $('label').value = ''; store.set('quick', '[]'); store.set('label', ''); render() }
+      bar.append(clear)
+    }
+  }
+  function fillLabelChoice(b) {
+    const sel = $('label')
+    const current = sel.value || store.get('label') || ''
+    const labels = [...new Set(data.tasks.filter((t) => t.boardId === b.id).flatMap((t) => t.labels ?? []))].sort()
+    sel.textContent = ''
+    sel.append(new Option('All labels', ''))
+    for (const l of labels) sel.append(new Option(`#${l}`, l))
+    sel.value = labels.includes(current) ? current : ''
+    sel.hidden = !labels.length && !sel.value
+  }
+
   function renderHeader(b) {
     $('boardName').textContent = b.name
+    fillLabelChoice(b)
+    renderQuick()
     const pilot = data.autopilot?.[b.id]
     const badge = $('pilot')
     badge.hidden = !pilot || pilot.mode === 'off'
@@ -414,6 +459,7 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
       tag.title = `Waiting on: ${waiting.map((w) => w.name).join(', ')}`
       row.append(tag)
     }
+    for (const l of t.labels ?? []) row.append(el('span', 'label', `#${l}`))
     if (t.checklist?.length) {
       row.append(el('span', 'progress', `${t.checklist.filter((c) => c.done).length}/${t.checklist.length} steps`))
     }
@@ -500,7 +546,7 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
   function render() {
     renderTabs()
     const onAttention = boardId === ATTENTION
-    for (const id of ['addTask', 'editBoard', 'standup', 'project', 'priority']) $(id).hidden = onAttention
+    for (const id of ['addTask', 'editBoard', 'standup', 'project', 'priority', 'label', 'quick']) $(id).hidden = onAttention
     if (onAttention) return renderAttention()
     const b = board()
     if (!b) return
@@ -893,13 +939,28 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
     }
   })
 
+  // Quick add: "Fix login !high #bug after:build-api" sets priority, labels and blockers too.
+  async function quickAdd(b, line) {
+    const parsed = parseQuickAdd(line)
+    if (!parsed.title) return showError({ message: 'A task needs a title, not only !priority, #labels or after:' })
+    const choices = [
+      ...data.tasks.filter((x) => x.boardId === b.id).map((x) => ({ id: x.id, name: x.title })),
+      ...data.workspaces.filter((w) => belongsTo(b, w)).map((w) => ({ id: w.id, name: w.name }))
+    ]
+    const { ids, missing } = resolveAfter(parsed.after, choices)
+    await act('task.add', { boardId: b.id, title: parsed.title, priority: parsed.priority ?? 'medium', labels: parsed.labels, blockedBy: ids })
+    if (missing.length) {
+      showError({ message: `Task added, but no single card matched after:${missing.join(', after:')}. Set its blockers in Details.` })
+    }
+  }
+
   // Add a task card: a small inline prompt in the first column.
   $('addTask').onclick = () => {
     const b = board()
     const first = $('board').querySelector('.column .list')
     if (!b || !first) return
     const input = el('input')
-    input.placeholder = 'Task title, then Enter'
+    input.placeholder = 'Title, then Enter. Optional: !high #label after:card-name'
     input.setAttribute('aria-label', 'New task title')
     input.maxLength = 200
     first.prepend(input)
@@ -907,9 +968,9 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
     input.onkeydown = (e) => {
       if (e.key === 'Enter' && input.value.trim()) {
         // Take the text and drop the box at once, so a second Enter cannot add the task twice.
-        const title = input.value
+        const line = input.value
         input.remove()
-        act('task.add', { boardId: b.id, title })
+        void quickAdd(b, line)
       }
       if (e.key === 'Escape') input.remove()
     }
@@ -918,6 +979,7 @@ import { SHORTCUTS, installShortcuts } from './shortcuts.js'
   $('search').addEventListener('input', () => { if (boardId === ATTENTION) return renderAttention(); const b = board(); if (b) renderColumns(b) })
   $('project').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
   $('priority').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
+  $('label').addEventListener('change', () => { store.set('label', $('label').value); render() })
 
   // A media query, not a ResizeObserver: redrawing never feeds back into it.
   const narrowQuery = matchMedia(`(max-width: ${NARROW_PX - 1}px)`)

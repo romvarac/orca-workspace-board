@@ -174,3 +174,11 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .keys td { padding: 4px 10px 4px 0; vertical-align: top; }
 .keys td.k { font-family: var(--orca-font-mono, ui-monospace, monospace); white-space: nowrap; color: var(--fg); }
 .card:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Labels and quick filters. */
+.label { font-size: 11px; color: #8fb4ff; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.quick button { min-height: 28px; border-radius: 999px; font-size: 12px; padding: 0 10px; }
+.quick button[aria-pressed=true] { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
+.quick .clear { border-style: dashed; }
+.quick[hidden], #label[hidden] { display: none; }

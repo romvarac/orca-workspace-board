@@ -75,6 +75,7 @@ export function openTaskDrawer(task, onSave, candidates = []) {
   $('tDescription').value = task.description ?? ''
   $('tCriteria').value = task.criteria ?? ''
   $('tPriority').value = task.priority ?? 'medium'
+  $('tLabels').value = (task.labels ?? []).join(', ')
   $('tNewStep').value = ''
   drawChecklist()
   drawBlockers()
@@ -109,6 +110,7 @@ $('taskForm').addEventListener('submit', async (e) => {
     criteria: $('tCriteria').value,
     checklist: current.checklist,
     priority: $('tPriority').value,
+    labels: $('tLabels').value,
     blockedBy: current.blockedBy
   })
   close()

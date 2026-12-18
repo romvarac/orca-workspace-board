@@ -167,3 +167,14 @@ test('saving blockers that would wait in a circle is refused', async () => {
   assert.deepEqual(saved().tasks.find((t) => t.id === 'a').blockedBy, ['b'])
   await worker.deactivate()
 })
+
+test('a quick-added task keeps its priority, labels and blockers, cleaned', async () => {
+  const { worker, saved } = await mount({
+    storage: storageWith({}, [readyTask('api', 'Build API')]),
+    results: { 'workspace.list': { workspaces: [], truncated: false } }
+  })
+  const { taskId } = await worker.request('task.add', { boardId: 'b', title: 'Build UI', priority: 'high', labels: ['#Web', 'web', '--x'], blockedBy: ['api', 'api'] })
+  const task = saved().tasks.find((t) => t.id === taskId)
+  assert.deepEqual([task.priority, task.labels, task.blockedBy], ['high', ['web'], ['api']])
+  await worker.deactivate()
+})

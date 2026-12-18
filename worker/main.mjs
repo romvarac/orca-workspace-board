@@ -30,6 +30,7 @@ import { buildStandup } from './standup.mjs'
 import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from './merge.mjs'
 import { reviewerCommand, reviewerPlan } from './review-rules.mjs'
 import { cleanBlockedBy, handOverBlocker, openBlockers, wouldCycle } from './dependencies.mjs'
+import { cleanLabels } from './filters.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
@@ -330,16 +331,29 @@ export default async function activate(orca) {
     })
   )
 
-  orca.panels.handle('task.add', ({ boardId, title }) =>
+  // A new task; quick add may also give its priority, labels and blockers.
+  orca.panels.handle('task.add', ({ boardId, title, priority, labels, blockedBy }) =>
     withState((state) => {
       const board = findBoard(state, boardId)
       const clean = cleanTaskTitle(title)
       if (!clean) throw Object.assign(new Error('A task needs a title'), { code: 'invalid_params' })
       if (state.tasks.length >= MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
-      const task = { id: newId('task'), boardId, title: clean, col: board.columns[0].id, createdAt: Date.now(), movedAt: Date.now() }
+      const id = newId('task')
+      const task = {
+        id,
+        boardId,
+        title: clean,
+        col: board.columns[0].id,
+        createdAt: Date.now(),
+        movedAt: Date.now(),
+        ...cleanTaskDetails({ priority }),
+        labels: cleanLabels(labels),
+        // A new task cannot be part of a circle: nothing waits on it yet.
+        blockedBy: cleanBlockedBy(blockedBy, id)
+      }
       state.tasks.push(task)
       addEntry(state, task.id, 'Task created', Date.now(), 'created')
-      return { ok: true }
+      return { ok: true, taskId: id }
     })
   )
 
@@ -350,7 +364,7 @@ export default async function activate(orca) {
     })
   )
 
-  orca.panels.handle('task.update', ({ taskId, title, blockedBy, ...details }) =>
+  orca.panels.handle('task.update', ({ taskId, title, blockedBy, labels, ...details }) =>
     withState((state) => {
       const task = state.tasks.find((t) => t.id === taskId)
       if (!task) throw Object.assign(new Error('That task no longer exists'), { code: 'conflict' })
@@ -361,6 +375,7 @@ export default async function activate(orca) {
         }
         task.blockedBy = clean
       }
+      if (labels !== undefined) task.labels = cleanLabels(labels)
       const cleanTitle = cleanTaskTitle(title)
       if (cleanTitle) task.title = cleanTitle
       Object.assign(task, cleanTaskDetails(details))

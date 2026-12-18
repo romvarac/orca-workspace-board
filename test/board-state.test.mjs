@@ -704,3 +704,49 @@ test('Autopilot skips a blocked task and takes the next one', () => {
   ])
   assert.equal(autopilotStatus(state, state.boards[0], [], NOON).taskId, 'api')
 })
+
+import { cleanLabels, passesFilters, taskFlags, workspaceFlags } from '../worker/filters.mjs'
+
+test('labels are cleaned to short lower-case words', () => {
+  assert.deepEqual(cleanLabels('#Bug, backend  #bug; ui/web  -x  đơn-hàng'), ['bug', 'backend', 'ui/web', 'đơn-hàng'])
+  assert.equal(cleanLabels(Array.from({ length: 20 }, (_, i) => `l${i}`)).length, 8)
+  assert.deepEqual(normalizeState({ boards: [{ id: 'b', name: 'B' }], tasks: [{ id: 't', boardId: 'b', title: 'x', labels: ['A', 'a'] }] }).tasks[0].labels, ['a'])
+})
+
+test('quick filters match cards by what is going on with them', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B' }], tasks: [
+    { id: 'api', boardId: 'b', title: 'API' },
+    { id: 'ui', boardId: 'b', title: 'UI', priority: 'high', blockedBy: ['api'], labels: ['web'] }
+  ] })
+  const board = state.boards[0]
+  board.place.old = 'testing'
+  board.placedAt.old = NOON - 4 * 86400000
+  assert.deepEqual([...workspaceFlags(board, { ...ws('w', 'permission'), pr: { state: 'OPEN', checks: 'failing' } }, NOON)].sort(), ['ci-failing', 'needs-you'])
+  assert.deepEqual([...workspaceFlags(board, ws('old', 'inactive'), NOON)], ['stuck'])
+  const ui = state.tasks[1]
+  assert.deepEqual([...taskFlags(state, ui, [])].sort(), ['blocked', 'high'])
+
+  const flags = taskFlags(state, ui, [])
+  assert.equal(passesFilters(flags, ui.labels, { quick: new Set(), label: '' }), true)
+  assert.equal(passesFilters(flags, ui.labels, { quick: new Set(['ci-failing', 'blocked']), label: '' }), true)
+  assert.equal(passesFilters(flags, ui.labels, { quick: new Set(['ci-failing']), label: '' }), false)
+  assert.equal(passesFilters(flags, ui.labels, { quick: new Set(), label: 'web' }), true)
+  assert.equal(passesFilters(flags, ui.labels, { quick: new Set(), label: 'bug' }), false)
+  assert.equal(passesFilters(new Set(['needs-you']), undefined, { quick: new Set(), label: 'web' }), false)
+})
+
+import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
+
+test('quick add pulls priority, labels and blockers out of one line', () => {
+  assert.deepEqual(parseQuickAdd('Fix login !high #Bug #backend after:build-api after:db'), {
+    title: 'Fix login', priority: 'high', labels: ['bug', 'backend'], after: ['build-api', 'db']
+  })
+  assert.deepEqual(parseQuickAdd('Use C# !now and email#tag'), { title: 'Use C# !now and email#tag', priority: null, labels: [], after: [] })
+  assert.equal(parseQuickAdd('Tidy up !l').priority, 'low')
+  assert.equal(parseQuickAdd('  ').title, '')
+})
+
+test('after: names find one card by exact name, else a unique prefix', () => {
+  const cards = [{ id: 't1', name: 'Build API' }, { id: 'w1', name: 'build-api-v2' }, { id: 't2', name: 'Database schema' }]
+  assert.deepEqual(resolveAfter(['build-api', 'data', 'nothing', 'b'], cards), { ids: ['t1', 't2'], missing: ['nothing', 'b'] })
+})

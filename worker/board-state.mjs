@@ -3,6 +3,7 @@ import { cleanTaskDetails, cleanTemplate } from './task-details.mjs'
 import { addEntry, cleanActivity } from './activity.mjs'
 import { cleanReviewers } from './review-rules.mjs'
 import { cleanBlockedBy } from './dependencies.mjs'
+import { cleanLabels } from './filters.mjs'
 
 export const STORE_KEY = 'boards-v1'
 export const MAX_BOARDS = 20
@@ -141,6 +142,7 @@ export function normalizeState(raw) {
           movedAt: Number(t.movedAt) || Number(t.createdAt) || Date.now(),
           ...(Number(t.autopilotSkipUntil) > 0 ? { autopilotSkipUntil: Number(t.autopilotSkipUntil) } : {}),
           blockedBy: cleanBlockedBy(t.blockedBy, t.id),
+          labels: cleanLabels(t.labels),
           ...cleanTaskDetails(t)
         }))
         .slice(0, MAX_TASKS)
