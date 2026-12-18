@@ -182,3 +182,17 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .quick button[aria-pressed=true] { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
 .quick .clear { border-style: dashed; }
 .quick[hidden], #label[hidden] { display: none; }
+
+.tokens { font-size: 11px; color: var(--muted); }
+
+/* Stats. */
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 6px; }
+.figure { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.figure strong { font-size: 22px; font-weight: 700; }
+.figure span { font-size: 12px; }
+.bars { display: flex; flex-direction: column; gap: 6px; }
+.bar-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 70px; gap: 10px; align-items: center; font-size: 12px; }
+.bar-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 10px; background: var(--col); border-radius: 5px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--primary); border-radius: 5px; }
+.bar-value { text-align: right; }

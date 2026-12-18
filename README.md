@@ -42,6 +42,15 @@ Jira-style boards of your Orca workspaces.
 - **Request reviewers**: give a board default reviewers (**⋯ → Ask these people to review**), and
   each new pull or merge request of its workspaces asks them once, with your own `gh` or `glab`.
   Drafts wait until they are ready. The card's history says who was asked, or why it failed.
+- **Tokens per card**: workspace cards show how many tokens their agent sessions used, the board
+  header shows the board's total, and Removed records keep their count. It reads Orca's agent
+  session history (counts only, never the conversation) every 10 minutes and after an agent
+  finishes. Only sessions Orca links to a workspace count: an agent started from Orca (Start,
+  Autopilot, Fix it, or a workspace's terminal) does; one run in a plain terminal does not.
+- **Stats** (button in the board header): finished cards per week for 8 weeks, median cycle time
+  (from start to done or merged), average time in each column, Autopilot starts, finishes and
+  failures, and tokens on the board and per finished card. It is built from card history, which
+  keeps the last 40 events of a card for 30 days, so it describes recent work.
 - **Quick add**: in **Add task**, one line can set more than the title:
   `Fix login !high #bug #backend after:build-api`. `!high`, `!medium`, `!low` (or `!h`, `!m`, `!l`)
   set the priority, `#word` adds a label, and `after:name` makes it wait on the card with that
@@ -83,10 +92,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.13.1
+   https://github.com/romvarac/orca-workspace-board#v0.14.0
    ```
 
-3. Select **Continue**, check that the version is `0.13.1`, then **Install**.
+3. Select **Continue**, check that the version is `0.14.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -94,7 +103,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.13.1"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.14.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -232,7 +241,7 @@ Then open the **Board** panel from Orca's sidebar.
 It runs a background worker (`trusted-worker`), because only a worker may list workspaces.
 That worker runs with your user account's access. It reads workspace names, branches, paths
 and agent status, opens workspaces, creates workspaces and starts agents when you press
-**Start** or **Fix it**, shows desktop notifications, reads the latest output of a workspace's terminals for the card
+**Start** or **Fix it**, shows desktop notifications, reads token counts from your agent session history (never the conversations), reads the latest output of a workspace's terminals for the card
 drawer, types into a terminal only when you press **Send** in the drawer, and stores its boards,
 settings and card history in the plugin's own storage.
 
@@ -285,15 +294,16 @@ races and failures around Start, Autopilot and notifications, so it needs `orca 
 - `worker/main.mjs`: the worker's shared state (write queue, workspace list, request status), refresh, timers and events
 - `worker/handlers/`: what the panel can ask the worker, by feature: `tasks.mjs` (boards and tasks),
   `start.mjs` (Start and Autopilot), `review.mjs` (request status, reviewers, Fix it, Merge),
-  `drawer.mjs` (card drawer and Reply), `announce.mjs` (notifications and the status bar)
+  `drawer.mjs` (card drawer and Reply), `announce.mjs` (notifications and the status bar),
+  `usage.mjs` (token use from agent session history)
 - `worker/*.mjs`: the board's rules, pure and tested: `board-state.mjs` (placement, auto-moves,
   cleanup), `task-details.mjs`, `activity.mjs`, `autopilot.mjs`, `standup.mjs`, `dependencies.mjs`,
   `filters.mjs`, `quick-add.mjs`, `attention.mjs`, `review-rules.mjs`, `merge-rules.mjs`,
-  `fix-prompt.mjs`, `alerts.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
+  `fix-prompt.mjs`, `alerts.mjs`, `usage.mjs`, `stats.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
   `mr-status.mjs`, `review-status.mjs`, `feedback.mjs`, `merge.mjs`
 - `panel/board.html`, `board.css`: the page
 - `panel/board.js`: state, loading, tabs, filters, cards and columns; `panel/ui.js`: what the panel files share
-- `panel/dialogs/`: board settings, Start, Fix it, Merge, Standup; `panel/views/attention.js`: Needs attention
+- `panel/dialogs/`: board settings, Start, Fix it, Merge, Standup, Stats; `panel/views/attention.js`: Needs attention
 - `panel/card-drawer.js`, `task-drawer.js`, `shortcuts.js`: the two drawers and keyboard shortcuts
 - `test/`: board rules (`board-state.test.mjs`), the worker against Orca's stand-in host
   (`worker.test.mjs`), and a smoke test that calls every panel request (`handlers-smoke.test.mjs`)

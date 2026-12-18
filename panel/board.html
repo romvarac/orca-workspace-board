@@ -24,6 +24,7 @@
       <option value="low">Low priority</option>
     </select>
     <button id="standup" type="button">Standup</button>
+    <button id="stats" type="button">Stats</button>
     <button id="addTask" class="primary" type="button">Add task</button>
     <button id="editBoard" type="button" aria-label="Board settings" title="Board settings">⋯</button>
     <button id="keysHelp" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
@@ -273,6 +274,17 @@
     </div>
     <table class="keys"><tbody id="hKeys"></tbody></table>
     <p class="muted">Shortcuts work when the board has focus and you are not typing in a field.</p>
+  </div>
+</div>
+<div id="statsDialog" class="overlay" hidden>
+  <div class="dialog wide" role="dialog" aria-labelledby="stTitle">
+    <div class="drawer-head">
+      <h2 id="stTitle">Stats</h2>
+      <button id="stClose" type="button" aria-label="Close">✕</button>
+    </div>
+    <div id="stBody"><p class="muted">Loading…</p></div>
+    <p class="muted">From card history, which keeps the last 40 events of each card for 30 days, so these
+      describe recent work. Tokens count agent sessions Orca linked to a workspace.</p>
   </div>
 </div>
 <script type="module" src="board.js"></script>

@@ -375,7 +375,7 @@ test('moving a card records when and why', () => {
   const board = state.boards[0]
   assert.equal(moveCard(state, board, 'a', 'in-review', 'agent finished', 100), true)
   assert.equal(board.placedAt.a, 100)
-  assert.deepEqual(state.activity.a, [{ at: 100, text: 'Moved to In review (agent finished)', kind: 'moved', col: 'in-review' }])
+  assert.deepEqual(state.activity.a, [{ at: 100, text: 'Moved to In review (agent finished)', kind: 'moved', col: 'in-review', board: 'b' }])
   assert.equal(moveCard(state, board, 'a', 'in-review', 'again', 200), false)
   assert.equal(state.activity.a.length, 1)
 })
@@ -749,4 +749,74 @@ test('quick add pulls priority, labels and blockers out of one line', () => {
 test('after: names find one card by exact name, else a unique prefix', () => {
   const cards = [{ id: 't1', name: 'Build API' }, { id: 'w1', name: 'build-api-v2' }, { id: 't2', name: 'Database schema' }]
   assert.deepEqual(resolveAfter(['build-api', 'data', 'nothing', 'b'], cards), { ids: ['t1', 't2'], missing: ['nothing', 'b'] })
+})
+
+import { formatTokens, usageByWorkspace } from '../worker/usage.mjs'
+
+test('token use adds up per workspace and skips sessions of unknown workspaces', () => {
+  const list = [{ id: 'identity:wt2:local:abc' }, { id: 'folder:/x' }]
+  const usage = usageByWorkspace([
+    { workspaceId: 'abc', totalTokens: 1000, messageCount: 4, running: false },
+    { workspaceId: 'identity:wt2:local:abc', totalTokens: 500, messageCount: 2, running: true },
+    { workspaceId: 'folder:/x', totalTokens: 7, messageCount: 1 },
+    { workspaceId: 'other', totalTokens: 99999 },
+    { workspaceId: null, totalTokens: 5 }
+  ], list)
+  assert.deepEqual(usage.get('identity:wt2:local:abc'), { tokens: 1500, messages: 6, sessions: 2, running: 1 })
+  assert.deepEqual(usage.get('folder:/x'), { tokens: 7, messages: 1, sessions: 1, running: 0 })
+  assert.equal(usage.size, 2)
+})
+
+test('token counts read short', () => {
+  assert.deepEqual([0, 950, 1000, 1234, 12345, 999999, 1200000, 45600000].map(formatTokens), ['0', '950', '1k', '1.2k', '12k', '1M', '1.2M', '46M'])
+})
+
+import { buildStats, weekStart } from '../worker/stats.mjs'
+
+test('stats count finished cards per week, cycle time, column time, Autopilot and tokens', () => {
+  const now = new Date(2026, 11, 17, 12, 0).getTime() // a Thursday
+  const day = 86400000
+  const state = normalizeState({
+    boards: [{ id: 'b', name: 'Team' }, { id: 'other', name: 'Other' }],
+    done: [{ id: 'd1', boardId: 'b', workspaceId: 'gone', name: 'old', removedAt: now - 9 * day, tokens: 4000 }]
+  })
+  const board = state.boards[0]
+  // Card a: started by Autopilot 3 days ago, in review a day later, done today.
+  addEntry(state, 'a', 'Started by Autopilot as workspace a with claude', now - 3 * day, 'started')
+  moveCard(state, board, 'a', 'in-progress', 'Autopilot started it', now - 3 * day)
+  moveCard(state, board, 'a', 'in-review', 'agent finished', now - 2 * day)
+  moveCard(state, board, 'a', 'done', 'PR #1 merged', now - day)
+  // Card b: in progress for 2 days so far; a move on another board does not count here.
+  moveCard(state, board, 'b', 'in-progress', '', now - 2 * day)
+  addEntry(state, 'b', 'Moved to Done on Other', now - day, 'moved', 'done', 'other')
+  addEntry(state, 'c', 'Autopilot could not start it', now - day, 'autopilot-failed')
+  state.tasks.push({ id: 'c', boardId: 'b', title: 'C', col: 'todo', createdAt: 1, labels: [], blockedBy: [], checklist: [] })
+
+  const live = [{ ...ws('a', 'done'), usage: { tokens: 12000 } }, { ...ws('b', 'working'), usage: { tokens: 3000 } }]
+  const s = buildStats(state, board, live, now)
+
+  assert.equal(s.finishedThisWeek, 1)
+  assert.deepEqual(s.weeks.map((w) => w.count), [0, 0, 0, 0, 0, 0, 1, 1])
+  assert.equal(s.weeks.at(-1).start, weekStart(now))
+  assert.deepEqual(s.cycle, { median: 2 * day, average: 2 * day, count: 1 })
+  const col = Object.fromEntries(s.columns.map((c) => [c.id, c.average]))
+  assert.equal(col['in-progress'], 1.5 * day)
+  assert.equal(col['in-review'], day)
+  assert.deepEqual(s.autopilot, { starts: 1, failures: 1, finished: 1 })
+  assert.deepEqual(s.tokens, { total: 19000, perFinished: 8000 })
+})
+
+test('stats of an empty board are zeros and blanks, not errors', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B' }] })
+  const s = buildStats(state, state.boards[0], [], NOON)
+  assert.equal(s.finishedThisWeek, 0)
+  assert.deepEqual(s.cycle, { median: null, average: null, count: 0 })
+  assert.deepEqual(s.tokens, { total: 0, perFinished: null })
+})
+
+import { formatDuration } from '../worker/stats.mjs'
+
+test('durations read in minutes, hours or days', () => {
+  assert.deepEqual([null, 20000, 45 * 60000, 5 * 3600000, 47 * 3600000, 60 * 3600000, 240 * 3600000].map(formatDuration),
+    ['–', '1 min', '45 min', '5 h', '47 h', '2.5 days', '10 days'])
 })

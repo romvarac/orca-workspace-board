@@ -157,7 +157,8 @@ export function normalizeState(raw) {
           name: cleanText(d.name, TITLE_MAX) || 'Removed workspace',
           project: cleanText(d.project, TITLE_MAX),
           branch: cleanText(d.branch, TITLE_MAX),
-          removedAt: Number(d.removedAt) || Date.now()
+          removedAt: Number(d.removedAt) || Date.now(),
+          tokens: Number(d.tokens) || 0
         }))
         .slice(-MAX_DONE)
     : []
@@ -198,7 +199,7 @@ export function moveCard(state, board, cardId, col, why = '', now = Date.now()) 
   board.placedAt[cardId] = now
   const name = board.columns.find((c) => c.id === col)?.name ?? col
   const where = state.boards.length > 1 ? ` on ${board.name}` : ''
-  addEntry(state, cardId, `Moved to ${name}${where}${why ? ` (${why})` : ''}`, now, 'moved', col)
+  addEntry(state, cardId, `Moved to ${name}${where}${why ? ` (${why})` : ''}`, now, 'moved', col, board.id)
   return true
 }
 
@@ -287,7 +288,7 @@ export function rememberWorkspaces(state, workspaces, now = Date.now()) {
  * workspace id Orca reported to when it was removed. Only Orca's removal event calls this, never
  * a workspace that is merely missing from a list (an SSH host can be offline).
  */
-export function archiveRemoved(state, removals) {
+export function archiveRemoved(state, removals, usage = new Map()) {
   let changed = false
   for (const [reported, removedAt] of removals) {
     const id = reported in state.lastSeen
@@ -299,7 +300,9 @@ export function archiveRemoved(state, removals) {
     for (const board of state.boards) {
       if (!board.autoDone || !belongsTo(board, ws)) continue
       if (state.done.some((d) => d.boardId === board.id && d.workspaceId === id)) continue
-      state.done.push({ id: newId('done'), boardId: board.id, workspaceId: id, name: seen.name, project: seen.project ?? '', branch: seen.branch ?? '', removedAt })
+      // Keep its token use, so stats still count it once the workspace is gone.
+      const tokens = usage.get(id)?.tokens ?? 0
+      state.done.push({ id: newId('done'), boardId: board.id, workspaceId: id, name: seen.name, project: seen.project ?? '', branch: seen.branch ?? '', removedAt, tokens })
       changed = true
     }
     delete state.lastSeen[id]

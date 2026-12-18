@@ -18,7 +18,8 @@ export function cleanActivity(raw) {
         at: e.at,
         text: e.text.slice(0, TEXT_MAX),
         ...(typeof e.kind === 'string' && e.kind ? { kind: e.kind.slice(0, 30) } : {}),
-        ...(typeof e.col === 'string' && e.col ? { col: e.col.slice(0, 60) } : {})
+        ...(typeof e.col === 'string' && e.col ? { col: e.col.slice(0, 60) } : {}),
+        ...(typeof e.board === 'string' && e.board ? { board: e.board.slice(0, 80) } : {})
       }))
       .slice(-PER_CARD)
     if (clean.length) out[id] = clean
@@ -29,9 +30,9 @@ export function cleanActivity(raw) {
 /**
  * Adds one entry to a card's history, keeping the newest PER_CARD and the MAX_CARDS busiest cards.
  * `kind` says what happened (moved, started, merged, needs-you…) so summaries need not parse text;
- * `col` is the column a move went to.
+ * `col` is the column a move went to, and `board` the board it happened on.
  */
-export function addEntry(state, cardId, text, at = Date.now(), kind = '', col = '') {
+export function addEntry(state, cardId, text, at = Date.now(), kind = '', col = '', board = '') {
   if (!cardId || !text) return
   state.activity ??= {}
   const list = (state.activity[cardId] ??= [])
@@ -39,7 +40,8 @@ export function addEntry(state, cardId, text, at = Date.now(), kind = '', col = 
     at,
     text: String(text).replace(/\s+/g, ' ').trim().slice(0, TEXT_MAX),
     ...(kind ? { kind } : {}),
-    ...(col ? { col } : {})
+    ...(col ? { col } : {}),
+    ...(board ? { board } : {})
   })
   if (list.length > PER_CARD) list.splice(0, list.length - PER_CARD)
   const ids = Object.keys(state.activity)

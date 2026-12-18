@@ -5,6 +5,7 @@ import { MAX_BOARDS, MAX_TASKS, cleanTaskTitle, makeBoard, moveCard, newId, norm
 import { cleanTaskDetails } from '../task-details.mjs'
 import { addEntry } from '../activity.mjs'
 import { buildStandup } from '../standup.mjs'
+import { buildStats } from '../stats.mjs'
 import { cleanBlockedBy, wouldCycle } from '../dependencies.mjs'
 import { cleanLabels } from '../filters.mjs'
 
@@ -20,7 +21,7 @@ export function installTaskHandlers(ctx) {
         if (task && task.col !== col) {
           task.col = col
           task.movedAt = Date.now()
-          addEntry(state, task.id, `Moved to ${board.columns.find((c) => c.id === col)?.name ?? col}`, Date.now(), 'moved', col)
+          addEntry(state, task.id, `Moved to ${board.columns.find((c) => c.id === col)?.name ?? col}`, Date.now(), 'moved', col, board.id)
         }
       } else if (typeof cardId === 'string') {
         moveCard(state, board, cardId, col)
@@ -138,6 +139,13 @@ export function installTaskHandlers(ctx) {
     const period = STANDUP_HOURS.has(hours) ? hours : 24
     const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
     return { text: buildStandup(state, board, withPr, period) }
+  })
+
+  orca.panels.handle('board.stats', async ({ boardId }) => {
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    const board = findBoard(state, boardId)
+    const live = ctx.lastList.map((w) => ({ ...w, usage: ctx.usage?.get(w.id) ?? null }))
+    return buildStats(state, board, live)
   })
 
   orca.panels.handle('card.activity', async ({ cardId }) => {

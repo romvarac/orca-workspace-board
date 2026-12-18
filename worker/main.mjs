@@ -19,6 +19,7 @@ import { installStart } from './handlers/start.mjs'
 import { installReview } from './handlers/review.mjs'
 import { installDrawer } from './handlers/drawer.mjs'
 import { installAnnounce } from './handlers/announce.mjs'
+import { installUsage } from './handlers/usage.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 // The status bar keeps this worker running, so a light refresh keeps its counts current.
@@ -89,6 +90,7 @@ export default async function activate(orca) {
   const { runAutopilot } = installStart(ctx)
   installTaskHandlers(ctx)
   installDrawer(ctx)
+  const { refreshUsage, usageIsStale } = installUsage(ctx)
 
   // Agent runs that started since the last snapshot: workspace id -> when the run started.
   const pendingStarts = new Map()
@@ -103,7 +105,7 @@ export default async function activate(orca) {
     pendingRemovals.clear()
     const state = await withState((s) => {
       // Name removed workspaces before forgetting them, then learn the current list.
-      archiveRemoved(s, removals)
+      archiveRemoved(s, removals, ctx.usage)
       rememberWorkspaces(s, workspaces)
       pruneDone(s)
       applyAgentStarts(s, workspaces, starts)
@@ -120,7 +122,8 @@ export default async function activate(orca) {
     void pollPrs()
     // History is fetched per card by the drawer; the whole log could pass the 1 MiB answer cap.
     const { lastSeen, activity, ...forPanel } = state
-    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, prChecked: prChecked(w) }))
+    void refreshUsage()
+    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, prChecked: prChecked(w), usage: ctx.usage.get(w.id) ?? null }))
     void announce(withPr)
     void requestReviewers(withPr)
     void runAutopilot(workspaces, truncated)
@@ -150,7 +153,10 @@ export default async function activate(orca) {
     const state = event.mainAgent?.state ?? event.state
     if (id && state === 'working') pendingStarts.set(id, event.mainAgent?.stateStartedAt ?? event.receivedAt)
     // A finished agent may have just opened or updated a pull request: check it now.
-    if (id && state === 'done') ctx.forcedPr.add(id)
+    if (id && state === 'done') {
+      ctx.forcedPr.add(id)
+      usageIsStale()
+    }
     refresh()
   })
   orca.events.on('workspace.removed', (event) => {

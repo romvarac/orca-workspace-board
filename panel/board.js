@@ -4,6 +4,7 @@ import { canFix, needsFix, openFix } from './dialogs/fix.js'
 import { openStart } from './dialogs/start.js'
 import { openDialog } from './dialogs/board-settings.js'
 import './dialogs/standup.js'
+import './dialogs/stats.js'
 import { ATTENTION, renderAttention } from './views/attention.js'
 import { belongsTo, columnFor, doneColumn } from '../worker/board-state.mjs'
 import { byPriority, readiness } from '../worker/task-details.mjs'
@@ -15,6 +16,7 @@ import { openBlockers } from '../worker/dependencies.mjs'
 import { SHORTCUTS, installShortcuts } from './shortcuts.js'
 import { QUICK_FILTERS, passesFilters, taskFlags, workspaceFlags } from '../worker/filters.mjs'
 import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
+import { formatTokens } from '../worker/usage.mjs'
 
 {
   const POLL_MS = 30000
@@ -181,7 +183,11 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
       .filter(([, state]) => TOOL_NOTE[state])
       .map(([tool, state]) => ` · ${tool === 'gh' ? 'PR' : 'MR'} status off: ${TOOL_NOTE[state](tool)}`)
       .join('')
-    $('summary').textContent = `${mine.length} ${mine.length === 1 ? 'workspace' : 'workspaces'} · ${working} working · ${needs} ${needs === 1 ? 'needs' : 'need'} you` + (data.truncated ? ' · list cut short' : '') + prNote
+    // Tokens of this board's live workspaces plus the ones it finished and removed.
+    const tokens = mine.reduce((sum, w) => sum + (w.usage?.tokens ?? 0), 0) +
+      (data.done ?? []).filter((d) => d.boardId === b.id).reduce((sum, d) => sum + (d.tokens ?? 0), 0)
+    const tokenNote = tokens ? ` · ${formatTokens(tokens)} tokens` : ''
+    $('summary').textContent = `${mine.length} ${mine.length === 1 ? 'workspace' : 'workspaces'} · ${working} working · ${needs} ${needs === 1 ? 'needs' : 'need'} you` + tokenNote + (data.truncated ? ' · list cut short' : '') + prNote
     const sel = $('project')
     const cur = sel.value
     const projects = [...new Set(mine.map((w) => w.project).filter(Boolean))].sort()
@@ -294,6 +300,11 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
     row.append(el('span', `chip ${state}`, STATUS_LABEL[state] ?? 'Idle'))
     if (missingPr) row.append(el('span', 'tag nopr', 'No PR yet'))
     if (ws.hostId && ws.hostId !== 'local') row.append(el('span', 'tag', ws.hostId.replace(/^ssh:/, 'SSH · ').replace(/^runtime:/, 'Remote · ')))
+    if (ws.usage?.tokens) {
+      const used = el('span', 'tokens', `${formatTokens(ws.usage.tokens)} tokens`)
+      used.title = `${ws.usage.sessions} agent ${ws.usage.sessions === 1 ? 'session' : 'sessions'}, ${ws.usage.messages} messages`
+      row.append(used)
+    }
     const sat = inColumn(b, colIndex, b.placedAt?.[ws.id])
     if (sat) row.append(sat)
     row.append(el('span', 'when', ago(ws.status?.lastActivityAt)))
@@ -395,7 +406,9 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
     top.append(el('span', 'name', d.name))
     const meta = el('div', 'meta', [d.project, d.branch].filter(Boolean).join(' · '))
     const row = el('div', 'row')
-    row.append(el('span', 'chip inactive', 'Removed'), el('span', 'when', ago(d.removedAt)))
+    row.append(el('span', 'chip inactive', 'Removed'))
+    if (d.tokens) row.append(el('span', 'tokens', `${formatTokens(d.tokens)} tokens`))
+    row.append(el('span', 'when', ago(d.removedAt)))
     const acts = el('div', 'acts')
     const del = el('button', 'open', 'Delete')
     del.type = 'button'
@@ -450,7 +463,7 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
   function render() {
     renderTabs()
     const onAttention = boardId === ATTENTION
-    for (const id of ['addTask', 'editBoard', 'standup', 'project', 'priority', 'label', 'quick']) $(id).hidden = onAttention
+    for (const id of ['addTask', 'editBoard', 'standup', 'stats', 'project', 'priority', 'label', 'quick']) $(id).hidden = onAttention
     if (onAttention) return renderAttention()
     const b = board()
     if (!b) return
@@ -591,7 +604,7 @@ import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
   narrow = narrowQuery.matches
   narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
 
-  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && $('standupDialog').hidden && $('mergeDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
+  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && $('standupDialog').hidden && $('statsDialog').hidden && $('mergeDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
   orca.plugin.on('board.changed', reload)
 
   // In a tab the page is a custom editor for an .orcaboard file. The file only opens the board
