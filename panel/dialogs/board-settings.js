@@ -1,0 +1,122 @@
+// The New board and Board settings dialog.
+import { $, el, request, showError, store, ui } from '../ui.js'
+import { FACTORY_COLUMNS as FACTORY } from '../../worker/board-state.mjs'
+import { DEFAULT_PROMPT_TEMPLATE } from '../../worker/task-details.mjs'
+
+let editing = null
+
+// New and edit board dialog.
+function columnsToText(cols) {
+  return cols.map((c) => (c.limit ? `${c.name} | ${c.limit}` : c.name)).join('\n')
+}
+function textToColumns(text, old) {
+  return text.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [rawName, rawLimit] = line.split('|').map((s) => s.trim())
+    const match = old.find((c) => c.name.toLowerCase() === rawName.toLowerCase())
+    const limit = Number.parseInt(rawLimit, 10)
+    return { id: match?.id, name: rawName, ...(limit > 0 ? { limit } : {}) }
+  })
+}
+
+// Fills a project picker from Orca's Git projects, keeping `chosen` even before the list loads.
+async function fillProjectChoice(sel, chosen, emptyLabel) {
+  sel.textContent = ''
+  sel.append(new Option(emptyLabel, ''))
+  if (chosen) sel.append(new Option('Loading…', chosen))
+  sel.value = chosen
+  try {
+    const { projects } = await request('projects.list')
+    sel.textContent = ''
+    sel.append(new Option(emptyLabel, ''))
+    for (const p of projects) sel.append(new Option(p.hostId && p.hostId !== 'local' ? `${p.name} (${p.hostId})` : p.name, p.id))
+    sel.value = projects.some((p) => p.id === chosen) ? chosen : ''
+  } catch (error) {
+    showError(error)
+  }
+}
+
+export function openDialog(b) {
+  editing = b
+  $('dlgTitle').textContent = b ? 'Board settings' : 'New board'
+  $('fName').value = b?.name ?? ''
+  const kind = b?.source.kind ?? 'prefix'
+  document.querySelectorAll('input[name=src]').forEach((r) => { r.checked = r.value === kind })
+  $('fPrefix').value = b?.source.prefix ?? ''
+  const chosen = new Set(b?.source.projects ?? [])
+  const box = $('fProjects')
+  box.textContent = ''
+  const projects = [...new Set(ui.data.workspaces.map((w) => w.project).filter(Boolean))].sort()
+  if (!projects.length) box.append(el('span', 'muted', 'No projects found'))
+  for (const p of projects) {
+    const l = el('label')
+    const c = el('input')
+    c.type = 'checkbox'
+    c.value = p
+    c.checked = chosen.has(p)
+    l.append(c, document.createTextNode(p))
+    box.append(l)
+  }
+  $('fColumns').value = columnsToText(b?.columns ?? FACTORY)
+  $('fAuto').checked = b?.autoReview ?? true
+  $('fStart').checked = b?.autoStart ?? true
+  $('fDone').checked = b?.autoDone ?? true
+  $('fMerged').checked = b?.autoMerged ?? true
+  $('fReady').checked = b?.requireReady ?? true
+  $('fAgent').value = b?.defaultAgent ?? ''
+  $('fOpen').checked = b?.defaultOpen ?? false
+  $('fAutopilot').checked = b?.autopilot ?? false
+  $('fCap').value = String(b?.autopilotCap ?? 5)
+  $('fGate').value = String(b?.reviewGate ?? 0)
+  $('fReviewers').value = (b?.reviewers ?? []).join(', ')
+  fillProjectChoice($('fProject'), b?.defaultProjectId ?? '', 'Ask each time')
+  $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
+  $('fDelete').hidden = !b || ui.data.boards.length <= 1
+  $('dialog').hidden = false
+  $('fName').focus()
+}
+const closeDialog = () => { $('dialog').hidden = true; editing = null }
+
+$('boardForm').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const kind = document.querySelector('input[name=src]:checked')?.value ?? 'all'
+  const input = {
+    name: $('fName').value,
+    source: {
+      kind,
+      prefix: $('fPrefix').value,
+      projects: [...$('fProjects').querySelectorAll('input:checked')].map((c) => c.value)
+    },
+    columns: textToColumns($('fColumns').value, editing?.columns ?? FACTORY),
+    autoReview: $('fAuto').checked,
+    autoStart: $('fStart').checked,
+    autoDone: $('fDone').checked,
+    autoMerged: $('fMerged').checked,
+    requireReady: $('fReady').checked,
+    defaultProjectId: $('fProject').value,
+    defaultAgent: $('fAgent').value,
+    defaultOpen: $('fOpen').checked,
+    autopilot: $('fAutopilot').checked,
+    autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
+    reviewGate: Math.max(0, Number.parseInt($('fGate').value, 10) || 0),
+    reviewers: $('fReviewers').value,
+    promptTemplate: $('fTemplate').value
+  }
+  try {
+    const res = await request('board.save', { board: input, boardId: editing?.id })
+    ui.boardId = res.boardId
+    store.set('board', ui.boardId)
+    closeDialog()
+    await ui.load()
+  } catch (error) {
+    showError(error)
+  }
+})
+$('fCancel').onclick = closeDialog
+$('fDelete').onclick = async () => {
+  if (!editing) return
+  const id = editing.id
+  closeDialog()
+  await ui.act('board.delete', { boardId: id })
+}
+$('dialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog() })
+$('editBoard').onclick = () => { const b = ui.board(); if (b) openDialog(b) }

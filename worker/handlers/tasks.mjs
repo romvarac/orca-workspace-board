@@ -1,0 +1,152 @@
+// Part of the board's worker; see ../main.mjs for how the parts are wired together.
+// Boards and tasks: moving cards, board settings, task create/edit/delete, the standup, card
+// history, and opening a workspace.
+import { MAX_BOARDS, MAX_TASKS, cleanTaskTitle, makeBoard, moveCard, newId, normalizeState, STORE_KEY } from '../board-state.mjs'
+import { cleanTaskDetails } from '../task-details.mjs'
+import { addEntry } from '../activity.mjs'
+import { buildStandup } from '../standup.mjs'
+import { cleanBlockedBy, wouldCycle } from '../dependencies.mjs'
+import { cleanLabels } from '../filters.mjs'
+
+export function installTaskHandlers(ctx) {
+  const { orca, withState, findBoard, hasColumn, prCache } = ctx
+
+  orca.panels.handle('board.move', ({ boardId, cardId, kind, col }) =>
+    withState((state) => {
+      const board = findBoard(state, boardId)
+      if (!hasColumn(board, col)) throw Object.assign(new Error('Unknown column'), { code: 'invalid_params' })
+      if (kind === 'task') {
+        const task = state.tasks.find((t) => t.id === cardId && t.boardId === boardId)
+        if (task && task.col !== col) {
+          task.col = col
+          task.movedAt = Date.now()
+          addEntry(state, task.id, `Moved to ${board.columns.find((c) => c.id === col)?.name ?? col}`, Date.now(), 'moved', col)
+        }
+      } else if (typeof cardId === 'string') {
+        moveCard(state, board, cardId, col)
+      }
+      return { ok: true }
+    })
+  )
+
+  orca.panels.handle('board.save', ({ board: input, boardId }) =>
+    withState((state) => {
+      if (boardId) {
+        const index = state.boards.findIndex((b) => b.id === boardId)
+        if (index < 0) throw Object.assign(new Error('That board no longer exists'), { code: 'conflict' })
+        state.boards[index] = makeBoard(input, state.boards[index])
+        // Saving settings (say, a fixed default project) lifts a pause from a failed start.
+        state.boards[index].autopilotPauseUntil = 0
+        return { boardId }
+      }
+      if (state.boards.length >= MAX_BOARDS) {
+        throw Object.assign(new Error(`At most ${MAX_BOARDS} boards`), { code: 'invalid_params' })
+      }
+      const board = makeBoard(input)
+      state.boards.push(board)
+      return { boardId: board.id }
+    })
+  )
+
+  orca.panels.handle('board.delete', ({ boardId }) =>
+    withState((state) => {
+      if (state.boards.length <= 1) throw Object.assign(new Error('Keep at least one board'), { code: 'invalid_params' })
+      state.boards = state.boards.filter((b) => b.id !== boardId)
+      state.tasks = state.tasks.filter((t) => t.boardId !== boardId)
+      return { ok: true }
+    })
+  )
+
+  orca.panels.handle('board.pin', ({ boardId, workspaceId, pinned }) =>
+    withState((state) => {
+      const board = findBoard(state, boardId)
+      board.pinned = board.pinned.filter((id) => id !== workspaceId)
+      if (pinned && typeof workspaceId === 'string') board.pinned.push(workspaceId)
+      return { ok: true }
+    })
+  )
+
+  // A new task; quick add may also give its priority, labels and blockers.
+  orca.panels.handle('task.add', ({ boardId, title, priority, labels, blockedBy }) =>
+    withState((state) => {
+      const board = findBoard(state, boardId)
+      const clean = cleanTaskTitle(title)
+      if (!clean) throw Object.assign(new Error('A task needs a title'), { code: 'invalid_params' })
+      if (state.tasks.length >= MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
+      const id = newId('task')
+      const task = {
+        id,
+        boardId,
+        title: clean,
+        col: board.columns[0].id,
+        createdAt: Date.now(),
+        movedAt: Date.now(),
+        ...cleanTaskDetails({ priority }),
+        labels: cleanLabels(labels),
+        // A new task cannot be part of a circle: nothing waits on it yet.
+        blockedBy: cleanBlockedBy(blockedBy, id)
+      }
+      state.tasks.push(task)
+      addEntry(state, task.id, 'Task created', Date.now(), 'created')
+      return { ok: true, taskId: id }
+    })
+  )
+
+  orca.panels.handle('done.delete', ({ doneId }) =>
+    withState((state) => {
+      state.done = state.done.filter((d) => d.id !== doneId)
+      return { ok: true }
+    })
+  )
+
+  orca.panels.handle('task.update', ({ taskId, title, blockedBy, labels, ...details }) =>
+    withState((state) => {
+      const task = state.tasks.find((t) => t.id === taskId)
+      if (!task) throw Object.assign(new Error('That task no longer exists'), { code: 'conflict' })
+      if (blockedBy !== undefined) {
+        const clean = cleanBlockedBy(blockedBy, task.id)
+        if (wouldCycle(state.tasks, task.id, clean)) {
+          throw Object.assign(new Error('Those blockers would make tasks wait on each other in a circle'), { code: 'conflict' })
+        }
+        task.blockedBy = clean
+      }
+      if (labels !== undefined) task.labels = cleanLabels(labels)
+      const cleanTitle = cleanTaskTitle(title)
+      if (cleanTitle) task.title = cleanTitle
+      Object.assign(task, cleanTaskDetails(details))
+      addEntry(state, task.id, 'Details edited', Date.now(), 'edited')
+      return { ok: true }
+    })
+  )
+
+  orca.panels.handle('task.delete', ({ taskId }) =>
+    withState((state) => {
+      state.tasks = state.tasks.filter((t) => t.id !== taskId)
+      return { ok: true }
+    })
+  )
+
+  orca.panels.handle('projects.list', async () => {
+    const { projects } = await orca.host.call('project.list', {})
+    return { projects: projects.filter((p) => p.kind === 'git' && !p.hidden).map((p) => ({ id: p.id, name: p.name, hostId: p.hostId })) }
+  })
+
+  const STANDUP_HOURS = new Set([24, 72, 168])
+  orca.panels.handle('board.standup', async ({ boardId, hours }) => {
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    const board = findBoard(state, boardId)
+    const period = STANDUP_HOURS.has(hours) ? hours : 24
+    const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+    return { text: buildStandup(state, board, withPr, period) }
+  })
+
+  orca.panels.handle('card.activity', async ({ cardId }) => {
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    return { entries: [...(state.activity[cardId] ?? [])].reverse() }
+  })
+
+  orca.panels.handle('workspace.open', async ({ workspaceId }) => {
+    await orca.host.call('workspace.open', { workspaceId })
+    return { ok: true }
+  })
+}

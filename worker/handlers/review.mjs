@@ -1,0 +1,168 @@
+// Part of the board's worker; see ../main.mjs for how the parts are wired together.
+// Pull and merge requests: polling their status, asking reviewers, Fix it, and Merge.
+import { applyMerged, belongsTo, moveCard, normalizeState, STORE_KEY } from '../board-state.mjs'
+import { canCheck, knownTool, providerOf, readReview } from '../review-status.mjs'
+import { defaultPicks, readFeedback } from '../feedback.mjs'
+import { addEntry } from '../activity.mjs'
+import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from '../merge.mjs'
+import { reviewerCommand, reviewerPlan } from '../review-rules.mjs'
+
+const PR_POLL_MS = 3 * 60 * 1000
+const PR_CONCURRENCY = 3
+const PR_MAX_PER_ROUND = 60
+
+export function installReview(ctx) {
+  const { orca, withState, prCache, forcedPr, tools, START_AGENTS } = ctx
+
+  // Asks each board's reviewers to review new requests, once per request. Marked as asked before
+  // the command runs, so a failure is reported in the card's history rather than retried forever.
+  let asking = false
+  async function requestReviewers(withPr) {
+    // One pass at a time: two passes would both plan the same request before either marks it.
+    if (asking) return
+    asking = true
+    try {
+      const state = normalizeState(await orca.storage.get(STORE_KEY))
+      const plan = reviewerPlan(state, withPr.filter(canCheck))
+      for (const ask of plan) {
+        const ws = withPr.find((w) => w.id === ask.workspaceId)
+        const name = `${ask.kind === 'MR' ? 'MR !' : 'PR #'}${ask.number}`
+        await withState((s) => {
+          for (const id of ask.boardIds) {
+            const b = s.boards.find((x) => x.id === id)
+            if (b) b.reviewersAsked[ask.workspaceId] = ask.number
+          }
+        }, false)
+        let line
+        try {
+          const provider = await providerOf(ws)
+          await runRequestCommand(reviewerCommand(provider, ask.number, ask.reviewers), ws, 'request reviewers')
+          line = `Asked ${ask.reviewers.join(', ')} to review ${name}`
+        } catch (error) {
+          line = `Could not ask reviewers for ${name}: ${error?.message ?? error}`
+        }
+        await withState((s) => addEntry(s, ask.workspaceId, line, Date.now(), 'reviewers'))
+      }
+    } catch (error) {
+      orca.log(`requesting reviewers failed: ${error?.message ?? error}`)
+    } finally {
+      asking = false
+    }
+  }
+
+  // Whether "no request" is a real answer for a workspace: its tool ran and answered for it.
+  function prChecked(ws) {
+    const tool = knownTool(ws)
+    return prCache.has(ws.id) && !!tool && tools[tool] === 'ok'
+  }
+
+  let polling = false
+
+  async function pollPrs() {
+    if (polling) return
+    polling = true
+    try {
+      const now = Date.now()
+      const due = ctx.lastList
+        .filter(canCheck)
+        .filter((w) => forcedPr.has(w.id) || now - (prCache.get(w.id)?.at ?? 0) > PR_POLL_MS)
+        .slice(0, PR_MAX_PER_ROUND)
+      if (!due.length) return
+      let changed = false
+      // A tool found missing is skipped for the rest of this round only, so installing it later
+      // takes effect on the next round without restarting the plugin.
+      const missingNow = new Set()
+      const queue = [...due]
+      const workers = Array.from({ length: PR_CONCURRENCY }, async () => {
+        while (queue.length) {
+          const ws = queue.shift()
+          forcedPr.delete(ws.id)
+          if (missingNow.has(knownTool(ws))) continue
+          try {
+            const pr = await readReview(ws)
+            const before = JSON.stringify(prCache.get(ws.id)?.pr ?? null)
+            prCache.set(ws.id, { pr, at: Date.now() })
+            if (JSON.stringify(pr) !== before) changed = true
+            const tool = knownTool(ws)
+            if (tool) tools[tool] = 'ok'
+          } catch (error) {
+            prCache.set(ws.id, { pr: prCache.get(ws.id)?.pr ?? null, at: Date.now() })
+            if (error.tool) {
+              tools[error.tool] = error.code.endsWith('_missing') ? 'missing' : 'auth'
+              if (tools[error.tool] === 'missing') missingNow.add(error.tool)
+            }
+            else orca.log(`review status failed in ${ws.name}: ${error.message}`)
+          }
+        }
+      })
+      await Promise.all(workers)
+      const live = new Set(ctx.lastList.map((w) => w.id))
+      for (const id of prCache.keys()) if (!live.has(id)) prCache.delete(id)
+      if (changed) {
+        const prs = new Map([...prCache].map(([id, entry]) => [id, entry.pr]))
+        await withState((s) => applyMerged(s, ctx.lastList, prs))
+        const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+        void ctx.announce(withPr)
+        void requestReviewers(withPr)
+      }
+    } finally {
+      polling = false
+    }
+  }
+
+  // Fix it, step 1: the request's review comments and failing checks. The panel lists them, the
+  // person picks comments (writers' ones are picked by default), reads and edits the prompt, and
+  // presses Start; nothing runs before that.
+  const findLocal = (workspaceId) => {
+    const ws = ctx.lastList.find((w) => w.id === workspaceId)
+    if (!ws || !canCheck(ws)) throw Object.assign(new Error('Fix it works for workspaces on this machine only'), { code: 'invalid_params' })
+    return ws
+  }
+  orca.panels.handle('fix.prepare', async ({ workspaceId }) => {
+    const ws = findLocal(workspaceId)
+    const provider = await providerOf(ws)
+    if (!provider) throw Object.assign(new Error('No signed-in GitHub or GitLab for this repo'), { code: 'invalid_params' })
+    const feedback = await readFeedback(ws, provider)
+    if (!feedback?.number) throw Object.assign(new Error('No open pull or merge request for this branch'), { code: 'invalid_params' })
+    // The panel shows each comment with its author and builds the prompt from the ones picked.
+    return { feedback, picks: defaultPicks(feedback) }
+  })
+
+  // Fix it, step 2: start the agent in the same workspace and put the card back in In progress.
+  orca.panels.handle('fix.start', async ({ workspaceId, agent, prompt }) => {
+    if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
+    const ws = findLocal(workspaceId)
+    const text = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
+    if (!text) throw Object.assign(new Error('The prompt is empty'), { code: 'invalid_params' })
+    await orca.host.call('agent.launch', { workspaceId: ws.id, agent, prompt: text })
+    await withState((state) => {
+      addEntry(state, ws.id, `Fix it: ${agent} restarted with the review feedback`, Date.now(), 'fix')
+      for (const board of state.boards) {
+        if (belongsTo(board, ws) && board.columns.some((c) => c.id === 'in-progress')) moveCard(state, board, ws.id, 'in-progress', 'Fix it')
+      }
+    })
+    return { ok: true }
+  })
+
+  // Merge from the board: only after the person confirms in the panel. The request is read again
+  // first, so a stale card (approval withdrawn, CI turned red) cannot merge.
+  orca.panels.handle('review.merge', async ({ workspaceId, method }) => {
+    if (!MERGE_METHODS.includes(method)) throw Object.assign(new Error('Unknown merge method'), { code: 'invalid_params' })
+    const ws = findLocal(workspaceId)
+    const provider = await providerOf(ws)
+    if (!provider) throw Object.assign(new Error('No signed-in GitHub or GitLab for this repo'), { code: 'invalid_params' })
+    const pr = await readReview(ws)
+    const { ok, reason } = mergeEligibility(pr)
+    if (!ok) throw Object.assign(new Error(`Not merged: ${reason}`), { code: 'conflict' })
+    await mergeRequest(ws, provider, pr.number, method)
+    const name = `${pr.kind === 'MR' ? 'MR !' : 'PR #'}${pr.number}`
+    await withState((state) => addEntry(state, ws.id, `You merged ${name} (${method})`, Date.now(), 'merge-click'))
+    // Read the new state now, so the card moves to Done without waiting for the next poll.
+    prCache.delete(ws.id)
+    forcedPr.add(ws.id)
+    void pollPrs()
+    return { ok: true, name }
+  })
+
+  return { pollPrs, prChecked, requestReviewers, PR_POLL_MS }
+}

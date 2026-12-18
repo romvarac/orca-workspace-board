@@ -83,10 +83,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.13.0
+   https://github.com/romvarac/orca-workspace-board#v0.13.1
    ```
 
-3. Select **Continue**, check that the version is `0.13.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.13.1`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -94,7 +94,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.13.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.13.1"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -282,21 +282,18 @@ races and failures around Start, Autopilot and notifications, so it needs `orca 
 
 - `orca-plugin.json`: manifest
 - `Makefile`: setup, sign-in and development commands
-- `worker/main.mjs`: talks to Orca, stores boards, answers the panel
-- `worker/board-state.mjs`: board rules (placement, auto-review, cleanup), shared with the panel
-- `worker/task-details.mjs`: task fields, readiness, prompt template filling
-- `worker/alerts.mjs`: which changes notify, and the status bar text
-- `worker/feedback.mjs`: review comments (with author trust) and failing checks for **Fix it**
-- `worker/fix-prompt.mjs`: the fenced, cleaned **Fix it** prompt
-- `worker/pr-status.mjs`, `mr-status.mjs`, `review-status.mjs`, `cli.mjs`: pull and merge request status
-- `worker/activity.mjs`: card history and what goes into it
-- `worker/autopilot.mjs`: when Autopilot may start a task, and which one
-- `worker/standup.mjs`: the standup summary
-- `worker/merge-rules.mjs`, `merge.mjs`: when a request may be merged, and merging it
-- `worker/review-rules.mjs`: No PR yet and reviewer requests
-- `worker/attention.mjs`: the Needs attention list
-- `worker/dependencies.mjs`: what blocks a task
-- `worker/filters.mjs`: labels and quick filters
-- `worker/quick-add.mjs`: the quick add line
-- `panel/shortcuts.js`: keyboard shortcuts
-- `panel/board.html`, `board.css`, `board.js`, `task-drawer.js`, `card-drawer.js`: the board
+- `worker/main.mjs`: the worker's shared state (write queue, workspace list, request status), refresh, timers and events
+- `worker/handlers/`: what the panel can ask the worker, by feature: `tasks.mjs` (boards and tasks),
+  `start.mjs` (Start and Autopilot), `review.mjs` (request status, reviewers, Fix it, Merge),
+  `drawer.mjs` (card drawer and Reply), `announce.mjs` (notifications and the status bar)
+- `worker/*.mjs`: the board's rules, pure and tested: `board-state.mjs` (placement, auto-moves,
+  cleanup), `task-details.mjs`, `activity.mjs`, `autopilot.mjs`, `standup.mjs`, `dependencies.mjs`,
+  `filters.mjs`, `quick-add.mjs`, `attention.mjs`, `review-rules.mjs`, `merge-rules.mjs`,
+  `fix-prompt.mjs`, `alerts.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
+  `mr-status.mjs`, `review-status.mjs`, `feedback.mjs`, `merge.mjs`
+- `panel/board.html`, `board.css`: the page
+- `panel/board.js`: state, loading, tabs, filters, cards and columns; `panel/ui.js`: what the panel files share
+- `panel/dialogs/`: board settings, Start, Fix it, Merge, Standup; `panel/views/attention.js`: Needs attention
+- `panel/card-drawer.js`, `task-drawer.js`, `shortcuts.js`: the two drawers and keyboard shortcuts
+- `test/`: board rules (`board-state.test.mjs`), the worker against Orca's stand-in host
+  (`worker.test.mjs`), and a smoke test that calls every panel request (`handlers-smoke.test.mjs`)
