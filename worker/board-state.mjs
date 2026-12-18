@@ -1,6 +1,7 @@
 // Pure board logic: no Orca calls, so it can be checked with plain Node.
 import { cleanTaskDetails, cleanTemplate } from './task-details.mjs'
 import { addEntry, cleanActivity } from './activity.mjs'
+import { cleanReviewers } from './review-rules.mjs'
 
 export const STORE_KEY = 'boards-v1'
 export const MAX_BOARDS = 20
@@ -96,6 +97,9 @@ export function makeBoard(input, existing) {
     defaultOpen: input?.defaultOpen === true,
     autopilot: input?.autopilot === true,
     autopilotCap: Number.isInteger(input?.autopilotCap) ? Math.min(Math.max(input.autopilotCap, 1), AUTOPILOT_CAP_MAX) : 5,
+    // Asked to review each new pull or merge request of this board's workspaces.
+    reviewers: cleanReviewers(input?.reviewers),
+    reviewersAsked: existing?.reviewersAsked ?? {},
     // Autopilot waits while In review holds this many cards or more; 0 turns the gate off.
     reviewGate: Number.isInteger(input?.reviewGate) ? Math.min(Math.max(input.reviewGate, 0), 20) : 0,
     autopilotDay: existing?.autopilotDay ?? input?.autopilotDay ?? '',
@@ -120,6 +124,7 @@ export function normalizeState(raw) {
     startAt: b.startAt && typeof b.startAt === 'object' ? b.startAt : {},
     mergedSeen: b.mergedSeen && typeof b.mergedSeen === 'object' ? b.mergedSeen : {},
     placedAt: b.placedAt && typeof b.placedAt === 'object' ? b.placedAt : {},
+    reviewersAsked: b.reviewersAsked && typeof b.reviewersAsked === 'object' ? b.reviewersAsked : {},
     pinned: Array.isArray(b.pinned) ? b.pinned.filter((x) => typeof x === 'string') : []
   }))
   const ids = new Set(boards.map((b) => b.id))
@@ -333,7 +338,7 @@ export function pruneGone(state, workspaces) {
   const keep = new Set([...workspaces.map((w) => w.id), ...Object.keys(state.lastSeen ?? {})])
   let changed = false
   for (const board of state.boards) {
-    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.placedAt]) {
+    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.placedAt, board.reviewersAsked]) {
       for (const id of Object.keys(map)) {
         if (!keep.has(id)) {
           delete map[id]

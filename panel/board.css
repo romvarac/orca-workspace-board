@@ -155,3 +155,14 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .prio { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 6px; }
 .prio.high { background: #ff8a8a; color: #2a0505; }
 .prio.low { color: var(--muted); border: 1px solid var(--border); }
+
+.tag.nopr { color: #f5b83d; border-color: #f5b83d66; }
+
+/* Needs attention view. */
+#tabs .n.hot { background: #ff8a8a; color: #2a0505; border-radius: 999px; padding: 0 6px; font-weight: 700; }
+.attention { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-width: 900px; }
+.attention li { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.why { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: #2a2a30; color: #c9c9d1; }
+.why.needs-you, .why.ci-failing, .why.changes { background: #ff8a8a; color: #2a0505; }
+.why.ready-to-merge { background: #4ade9b; color: #022014; }
+.why.no-pr, .why.stuck, .why.autopilot-failed { background: #f5b83d; color: #1a1200; }

@@ -135,16 +135,18 @@ export function isCardDrawerOpen() {
 
 /**
  * Opens the drawer for a workspace. `deps`: request(name, input, timeout), showError(error),
- * prRow(pr) -> element, extraActions(ws) -> buttons (Open, Fix it), focusReply (bool).
+ * prRow(pr) -> element, extraActions(ws) -> buttons (Open, Fix it), focusReply (bool), replyText
+ * (text put in the reply box, never sent by itself).
  */
-export async function openCardDrawer(ws, deps, focusReply = false) {
+export async function openCardDrawer(ws, deps, focusReply = false, replyText = '') {
   current = { ws, deps, terminalId: null }
   clearError()
   drawHeader(ws)
   $('cAgents').textContent = ''
   $('cHistory').textContent = ''
   drawOutput(['Loading…'])
-  $('cReply').value = ''
+  // A prefilled reply (such as Ask for PR) still waits for the person to press Send.
+  $('cReply').value = replyText
   $('cardDialog').hidden = false
   ;(focusReply ? $('cReply') : $('cClose')).focus()
   try {

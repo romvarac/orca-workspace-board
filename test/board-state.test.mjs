@@ -584,3 +584,79 @@ test('merge commands name the request and never prompt or delete branches', () =
   assert.throws(() => mergeCommand('github', '7; rm -rf /', 'squash'), /Bad request number/)
   assert.throws(() => mergeCommand(null, 7, 'squash'), /No signed-in/)
 })
+
+import { cleanReviewers, needsPr, reviewerCommand } from '../worker/review-rules.mjs'
+
+test('a finished feature branch without a request says No PR yet', () => {
+  const base = { ...ws('a', 'done'), branch: 'feat/login', prChecked: true, pr: null }
+  assert.equal(needsPr(base, 'todo'), true)
+  assert.equal(needsPr({ ...base, status: { state: 'working' } }, 'in-progress'), false)
+  assert.equal(needsPr({ ...base, status: { state: 'working' } }, 'in-review'), true)
+  assert.equal(needsPr({ ...base, branch: 'main' }, 'in-review'), false)
+  assert.equal(needsPr({ ...base, prChecked: false }, 'in-review'), false)
+  assert.equal(needsPr({ ...base, pr: { number: 1 } }, 'in-review'), false)
+})
+
+test('reviewer names are cleaned and turned into gh and glab commands', () => {
+  // Names only reach gh/glab as arguments, never a shell: flags and paths are dropped, plain words kept.
+  assert.deepEqual(cleanReviewers('@ana, bo  my-org/backend; rm -rf /, ana'), ['ana', 'bo', 'my-org/backend', 'rm'])
+  assert.equal(cleanReviewers(Array.from({ length: 20 }, (_, i) => `u${i}`)).length, 10)
+  assert.deepEqual(reviewerCommand('github', 4, ['ana', 'bo']), { tool: 'gh', args: ['pr', 'edit', '4', '--add-reviewer', 'ana,bo'] })
+  assert.deepEqual(reviewerCommand('gitlab', 9, ['ana']), { tool: 'glab', args: ['mr', 'update', '9', '--reviewer', '+ana'] })
+  assert.throws(() => reviewerCommand('github', 4, ['--admin']), /No reviewers/)
+  assert.throws(() => reviewerCommand('github', 0, ['ana']), /Bad request number/)
+})
+
+import { reviewerPlan } from '../worker/review-rules.mjs'
+
+test('reviewers are asked once per new open request, with every board\u2019s reviewers', () => {
+  const state = normalizeState({ boards: [
+    { id: 'b1', name: 'One', reviewers: 'ana, bo' },
+    { id: 'b2', name: 'Two', reviewers: ['bo', 'cy'] },
+    { id: 'b3', name: 'None' }
+  ] })
+  const open = { kind: 'PR', number: 4, state: 'OPEN', label: 'Open', checks: 'none' }
+  assert.deepEqual(reviewerPlan(state, [wsPr('a', 'done', open)]), [
+    { workspaceId: 'a', number: 4, kind: 'PR', reviewers: ['ana', 'bo', 'cy'], boardIds: ['b1', 'b2'] }
+  ])
+
+  state.boards[0].reviewersAsked.a = 4
+  state.boards[1].reviewersAsked.a = 4
+  assert.deepEqual(reviewerPlan(state, [wsPr('a', 'done', open)]), [])
+  assert.equal(reviewerPlan(state, [wsPr('a', 'done', { ...open, number: 5 })]).length, 1)
+  assert.deepEqual(reviewerPlan(state, [wsPr('b', 'done', { ...open, label: 'Draft' })]), [])
+  assert.deepEqual(reviewerPlan(state, [wsPr('c', 'done', { ...open, state: 'MERGED' })]), [])
+})
+
+import { attentionItems } from '../worker/attention.mjs'
+
+test('the attention list gathers what waits on you, most urgent first', () => {
+  const state = normalizeState({
+    boards: [{ id: 'b', name: 'Team' }],
+    tasks: [{ id: 't1', boardId: 'b', title: 'Broken start', autopilotSkipUntil: NOON + 1000 }, { id: 't2', boardId: 'b', title: 'Fine' }]
+  })
+  state.boards[0].place.stuck = 'testing'
+  state.boards[0].placedAt.stuck = NOON - 5 * 86400000
+  const pr = (extra) => ({ kind: 'PR', number: 1, state: 'OPEN', label: 'Open', checks: 'none', ...extra })
+  const workspaces = [
+    { ...ws('quiet', 'working'), hostId: 'local', pr: pr({}) },
+    { ...ws('merge-me', 'done'), hostId: 'local', pr: pr({ label: 'Approved', checks: 'passing' }) },
+    { ...ws('red', 'done'), hostId: 'local', pr: pr({ checks: 'failing', label: 'Changes requested' }) },
+    { ...ws('waiting', 'permission'), hostId: 'local', pr: null },
+    { ...ws('no-pr', 'done'), hostId: 'local', pr: null, prChecked: true },
+    { ...ws('stuck', 'inactive'), hostId: 'local', pr: null },
+    { ...ws('remote-red', 'done'), hostId: 'ssh:box', pr: pr({ checks: 'failing' }) }
+  ]
+  const items = attentionItems({ ...state, workspaces }, NOON)
+  assert.deepEqual(items.map((i) => [i.id, i.reasons.map((r) => `${r.key}:${r.action}`).join(' ')]), [
+    ['waiting', 'needs-you:reply'],
+    ['red', 'ci-failing:fix changes:fix'],
+    ['remote-red', 'ci-failing:open'],
+    ['merge-me', 'ready-to-merge:merge'],
+    ['no-pr', 'no-pr:ask-pr'],
+    ['stuck', 'stuck:open'],
+    ['t1', 'autopilot-failed:details']
+  ])
+  assert.equal(items.find((i) => i.id === 'stuck').reasons[0].label, 'Testing for 5 days')
+  assert.deepEqual(attentionItems({ boards: state.boards, tasks: [], workspaces: [ws('calm', 'working')] }, NOON), [])
+})

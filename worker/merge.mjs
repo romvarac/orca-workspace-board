@@ -5,15 +5,19 @@ import { mergeCommand } from './merge-rules.mjs'
 
 export { MERGE_METHODS, mergeCommand, mergeEligibility } from './merge-rules.mjs'
 
-/** Runs the merge in the workspace's folder. GitHub or GitLab's refusal comes back as the error. */
-export async function mergeRequest(ws, provider, number, method) {
-  const { tool, args } = mergeCommand(provider, number, method)
+/** Runs a gh or glab command in the workspace's folder; GitHub or GitLab's refusal is the error. */
+export async function runRequestCommand({ tool, args }, ws, what) {
   const path = await findTool(tool)
   if (!path) throw toolError(tool, 'missing')
   try {
     await run(path, args, ws.path)
   } catch (error) {
     const said = String(error.stderr || error.message || '').trim().split('\n').filter(Boolean).slice(-2).join(' ')
-    throw Object.assign(new Error(`${tool} could not merge: ${said || 'unknown error'}`), { code: 'action_failed' })
+    throw Object.assign(new Error(`${tool} could not ${what}: ${said || 'unknown error'}`), { code: 'action_failed' })
   }
+}
+
+/** Merges request `number` in the workspace's folder. */
+export function mergeRequest(ws, provider, number, method) {
+  return runRequestCommand(mergeCommand(provider, number, method), ws, 'merge')
 }

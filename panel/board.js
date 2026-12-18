@@ -4,6 +4,8 @@ import { isTaskDrawerOpen, openTaskDrawer } from './task-drawer.js'
 import { closeCardDrawer, openCardDrawer, updateCardDrawer } from './card-drawer.js'
 import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '../worker/fix-prompt.mjs'
 import { mergeEligibility } from '../worker/merge-rules.mjs'
+import { ASK_FOR_PR_TEXT, needsPr } from '../worker/review-rules.mjs'
+import { attentionItems } from '../worker/attention.mjs'
 
 {
   const POLL_MS = 30000
@@ -54,7 +56,7 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
   async function load() {
     try {
       data = await request('board.snapshot')
-      if (!data.boards.some((b) => b.id === boardId)) boardId = data.boards[0]?.id
+      if (boardId !== ATTENTION && !data.boards.some((b) => b.id === boardId)) boardId = data.boards[0]?.id
       showError(null)
       render()
       updateCardDrawer(data.workspaces.find((w) => w.id === drawerId))
@@ -96,6 +98,13 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
   function renderTabs() {
     const nav = $('tabs')
     nav.textContent = ''
+    const waiting = attentionItems(data).length
+    const attention = el('button', 'attention-tab')
+    attention.type = 'button'
+    if (boardId === ATTENTION) attention.setAttribute('aria-current', 'page')
+    attention.append(el('span', null, 'Needs attention'), el('span', waiting ? 'n hot' : 'n', String(waiting)))
+    attention.onclick = () => { boardId = ATTENTION; store.set('board', ATTENTION); render() }
+    nav.append(attention)
     for (const b of data.boards) {
       const mine = data.workspaces.filter((w) => belongsTo(b, w))
       const tab = el('button')
@@ -233,6 +242,58 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
     }
   })
 
+  // No PR yet: opens the drawer with a request for the agent in the reply box, sent on Send.
+  function askForPrButton(ws) {
+    const button = el('button', null, 'Ask for PR')
+    button.type = 'button'
+    button.title = 'Ask the agent to push the branch and open a pull request'
+    button.onclick = (e) => { e.stopPropagation(); openDrawer(ws, true, ASK_FOR_PR_TEXT) }
+    return button
+  }
+
+  // Needs attention: everything waiting on you across all boards, with the action for each.
+  const ATTENTION = '__attention'
+  const ACTION_LABEL = { reply: 'Reply', fix: 'Fix it', merge: 'Merge', 'ask-pr': 'Ask for PR', open: 'Open', details: 'Details' }
+  function runAction(item, action) {
+    if (action === 'details') return editTask(item.task)
+    const ws = item.ws
+    if (action === 'reply') return openDrawer(ws, true)
+    if (action === 'fix') return openFix(ws)
+    if (action === 'merge') return openMerge(ws)
+    if (action === 'ask-pr') return openDrawer(ws, true, ASK_FOR_PR_TEXT)
+    return openDrawer(ws)
+  }
+  function renderAttention() {
+    const q = $('search').value.trim().toLowerCase()
+    const items = attentionItems(data).filter((i) => !q || `${i.name} ${i.project}`.toLowerCase().includes(q))
+    $('boardName').textContent = 'Needs attention'
+    $('summary').textContent = items.length ? `${items.length} ${items.length === 1 ? 'item' : 'items'} across ${data.boards.length} ${data.boards.length === 1 ? 'board' : 'boards'}` : 'Nothing needs you right now.'
+    $('pilot').hidden = true
+    const host = $('board')
+    host.textContent = ''
+    host.classList.remove('narrow')
+    const list = el('ul', 'attention')
+    for (const item of items) {
+      const li = el('li')
+      const head = el('div', 'top')
+      head.append(el('span', 'tag', item.kind === 'task' ? 'Task' : 'Workspace'), el('span', 'name', item.name))
+      const meta = el('div', 'meta', [item.project, item.boards.join(', ')].filter(Boolean).join(' · '))
+      const why = el('div', 'row')
+      for (const r of item.reasons) why.append(el('span', `why ${r.key}`, r.label))
+      const acts = el('div', 'row')
+      for (const action of [...new Set(item.reasons.map((r) => r.action))]) {
+        const button = el('button', action === item.reasons[0].action ? 'primary' : null, ACTION_LABEL[action])
+        button.type = 'button'
+        button.onclick = () => runAction(item, action)
+        acts.append(button)
+      }
+      li.append(head, meta, why, acts)
+      list.append(li)
+    }
+    if (!items.length) list.append(el('li', 'muted', 'No agent is waiting, no CI is failing, and nothing is stuck.'))
+    host.append(list)
+  }
+
   // The workspace drawer: agents, latest output, reply, history.
   let drawerId = null
   function openButton(ws) {
@@ -242,7 +303,7 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
     open.onclick = (e) => { e.stopPropagation(); act('workspace.open', { workspaceId: ws.id }) }
     return open
   }
-  function openDrawer(ws, focusReply = false) {
+  function openDrawer(ws, focusReply = false, replyText = '') {
     drawerId = ws.id
     openCardDrawer(ws, {
       request,
@@ -259,7 +320,7 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
         }
         return buttons
       }
-    }, focusReply)
+    }, focusReply, replyText)
   }
 
   function wsCard(b, ws, colIndex) {
@@ -278,7 +339,9 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
     const meta = el('div', 'meta', [ws.project, ws.branch].filter(Boolean).join(' · '))
     const row = el('div', 'row')
     const state = ws.status?.state ?? 'none'
+    const missingPr = needsPr(ws, columnFor(b, ws))
     row.append(el('span', `chip ${state}`, STATUS_LABEL[state] ?? 'Idle'))
+    if (missingPr) row.append(el('span', 'tag nopr', 'No PR yet'))
     if (ws.hostId && ws.hostId !== 'local') row.append(el('span', 'tag', ws.hostId.replace(/^ssh:/, 'SSH · ').replace(/^runtime:/, 'Remote · ')))
     const sat = inColumn(b, colIndex, b.placedAt?.[ws.id])
     if (sat) row.append(sat)
@@ -311,6 +374,7 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
       acts.append(fix)
     }
     if (canMerge(ws)) acts.append(mergeButton(ws))
+    if (needsPr(ws, columnFor(b, ws))) acts.append(askForPrButton(ws))
     if (ws.status?.state === 'permission') {
       const reply = el('button', null, 'Reply')
       reply.type = 'button'
@@ -423,6 +487,9 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
 
   function render() {
     renderTabs()
+    const onAttention = boardId === ATTENTION
+    for (const id of ['addTask', 'editBoard', 'standup', 'project', 'priority']) $(id).hidden = onAttention
+    if (onAttention) return renderAttention()
     const b = board()
     if (!b) return
     renderHeader(b)
@@ -520,6 +587,7 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
     $('fAutopilot').checked = b?.autopilot ?? false
     $('fCap').value = String(b?.autopilotCap ?? 5)
     $('fGate').value = String(b?.reviewGate ?? 0)
+    $('fReviewers').value = (b?.reviewers ?? []).join(', ')
     fillProjectChoice($('fProject'), b?.defaultProjectId ?? '', 'Ask each time')
     $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
     $('fDelete').hidden = !b || data.boards.length <= 1
@@ -550,6 +618,7 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
       autopilot: $('fAutopilot').checked,
       autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
       reviewGate: Math.max(0, Number.parseInt($('fGate').value, 10) || 0),
+      reviewers: $('fReviewers').value,
       promptTemplate: $('fTemplate').value
     }
     try {
@@ -778,7 +847,7 @@ import { mergeEligibility } from '../worker/merge-rules.mjs'
     }
   }
 
-  $('search').addEventListener('input', () => { const b = board(); if (b) renderColumns(b) })
+  $('search').addEventListener('input', () => { if (boardId === ATTENTION) return renderAttention(); const b = board(); if (b) renderColumns(b) })
   $('project').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
   $('priority').addEventListener('change', () => { const b = board(); if (b) renderColumns(b) })
 

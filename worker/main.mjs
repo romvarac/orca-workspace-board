@@ -27,7 +27,8 @@ import { diffAlerts, statusBarFor, workspaceToOpen } from './alerts.mjs'
 import { activityChanges, addEntry, carryActivity, pruneActivity } from './activity.mjs'
 import { RETRY_AFTER_MS, autopilotStatus, countStart } from './autopilot.mjs'
 import { buildStandup } from './standup.mjs'
-import { MERGE_METHODS, mergeEligibility, mergeRequest } from './merge.mjs'
+import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from './merge.mjs'
+import { reviewerCommand, reviewerPlan } from './review-rules.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 const PR_POLL_MS = 3 * 60 * 1000
@@ -108,14 +109,57 @@ export default async function activate(orca) {
     void pollPrs()
     // History is fetched per card by the drawer; the whole log could pass the 1 MiB answer cap.
     const { lastSeen, activity, ...forPanel } = state
-    const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+    const withPr = workspaces.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null, prChecked: prChecked(w) }))
     void announce(withPr)
+    void requestReviewers(withPr)
     void runAutopilot(workspaces, truncated)
     const autopilot = Object.fromEntries(state.boards.map((b) => {
       const { state: mode, reason, today, cap } = autopilotStatus(state, b, workspaces, Date.now(), truncated)
       return [b.id, { mode, reason, today, cap }]
     }))
     return { ...forPanel, workspaces: withPr, truncated, tools, autopilot }
+  }
+
+  // Asks each board's reviewers to review new requests, once per request. Marked as asked before
+  // the command runs, so a failure is reported in the card's history rather than retried forever.
+  let asking = false
+  async function requestReviewers(withPr) {
+    // One pass at a time: two passes would both plan the same request before either marks it.
+    if (asking) return
+    asking = true
+    try {
+      const state = normalizeState(await orca.storage.get(STORE_KEY))
+      const plan = reviewerPlan(state, withPr.filter(canCheck))
+      for (const ask of plan) {
+        const ws = withPr.find((w) => w.id === ask.workspaceId)
+        const name = `${ask.kind === 'MR' ? 'MR !' : 'PR #'}${ask.number}`
+        await withState((s) => {
+          for (const id of ask.boardIds) {
+            const b = s.boards.find((x) => x.id === id)
+            if (b) b.reviewersAsked[ask.workspaceId] = ask.number
+          }
+        }, false)
+        let line
+        try {
+          const provider = await providerOf(ws)
+          await runRequestCommand(reviewerCommand(provider, ask.number, ask.reviewers), ws, 'request reviewers')
+          line = `Asked ${ask.reviewers.join(', ')} to review ${name}`
+        } catch (error) {
+          line = `Could not ask reviewers for ${name}: ${error?.message ?? error}`
+        }
+        await withState((s) => addEntry(s, ask.workspaceId, line, Date.now(), 'reviewers'))
+      }
+    } catch (error) {
+      orca.log(`requesting reviewers failed: ${error?.message ?? error}`)
+    } finally {
+      asking = false
+    }
+  }
+
+  // Whether "no request" is a real answer for a workspace: its tool ran and answered for it.
+  function prChecked(ws) {
+    const tool = knownTool(ws)
+    return prCache.has(ws.id) && !!tool && tools[tool] === 'ok'
   }
 
   // Desktop notifications for changes worth interrupting for, and the status bar counts.
@@ -211,7 +255,9 @@ export default async function activate(orca) {
       if (changed) {
         const prs = new Map([...prCache].map(([id, entry]) => [id, entry.pr]))
         await withState((s) => applyMerged(s, lastList, prs))
-        void announce(lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null })))
+        const withPr = lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+        void announce(withPr)
+        void requestReviewers(withPr)
       }
     } finally {
       polling = false
