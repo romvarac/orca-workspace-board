@@ -53,6 +53,13 @@ Jira-style boards of your Orca workspaces.
   here** continues it inside the card's workspace. **Unlink** takes it back.
 - **Undo**: after you move a card (drag, ‹ ›, or `[`/`]`), delete a task or delete a Removed
   record, a bar at the bottom offers **Undo** for 8 seconds; `u` does the same.
+- **Archive Done**: cards that have been in Done longer than the board's setting (14 days by
+  default, 0 turns it off) and Removed records that old are hidden; **Show archived (N)** at the
+  bottom of Done brings them back. A search still finds them.
+- **Backup and restore** (in board settings): **Save a backup…** writes every board, task, record
+  and card history to a JSON file. **Restore from a backup…** shows what the file holds and asks
+  before replacing your boards; the boards it replaced are kept, so **Undo the last restore**
+  puts them back.
 - **Stats** (button in the board header): finished cards per week for 8 weeks, median cycle time
   (from start to done or merged), average time in each column, Autopilot starts, finishes and
   failures, and tokens on the board and per finished card. It is built from card history, which
@@ -98,10 +105,10 @@ Needs Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.15.0
+   https://github.com/romvarac/orca-workspace-board#v0.16.0
    ```
 
-3. Select **Continue**, check that the version is `0.15.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.16.0`, then **Install**.
 4. Review the access prompt (see [Access it asks for](#access-it-asks-for)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar. Plugin panels only show beside an
    open workspace, so add a repo and open a workspace first if you have none.
@@ -109,7 +116,7 @@ Needs Orca 1.4.259 or later.
 From the command line instead (Orca must be running):
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.15.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.16.0"
 # It prints the access and an approval code; run it again with --approve <code>.
 ```
 
@@ -301,15 +308,15 @@ races and failures around Start, Autopilot and notifications, so it needs `orca 
 - `worker/handlers/`: what the panel can ask the worker, by feature: `tasks.mjs` (boards and tasks),
   `start.mjs` (Start and Autopilot), `review.mjs` (request status, reviewers, Fix it, Merge),
   `drawer.mjs` (card drawer and Reply), `announce.mjs` (notifications and the status bar),
-  `usage.mjs` (token use from agent session history)
+  `usage.mjs` (token use from agent session history), `backup.mjs` (restore and undo a restore)
 - `worker/*.mjs`: the board's rules, pure and tested: `board-state.mjs` (placement, auto-moves,
   cleanup), `task-details.mjs`, `activity.mjs`, `autopilot.mjs`, `standup.mjs`, `dependencies.mjs`,
   `filters.mjs`, `quick-add.mjs`, `attention.mjs`, `review-rules.mjs`, `merge-rules.mjs`,
-  `fix-prompt.mjs`, `alerts.mjs`, `usage.mjs`, `stats.mjs`, `agents.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
+  `fix-prompt.mjs`, `alerts.mjs`, `usage.mjs`, `stats.mjs`, `agents.mjs`, `backup.mjs`; and the `gh`/`glab` side: `cli.mjs`, `pr-status.mjs`,
   `mr-status.mjs`, `review-status.mjs`, `feedback.mjs`, `merge.mjs`
 - `panel/board.html`, `board.css`: the page
 - `panel/board.js`: state, loading, tabs, filters, cards and columns; `panel/ui.js`: what the panel files share
-- `panel/dialogs/`: board settings, Start, Fix it, Merge, Standup, Stats; `panel/views/attention.js`: Needs attention
+- `panel/dialogs/`: board settings, backup, Start, Fix it, Merge, Standup, Stats; `panel/views/attention.js`: Needs attention
 - `panel/card-drawer.js`, `task-drawer.js`, `session-links.js`, `shortcuts.js`, `undo.js`: the two drawers, linked sessions, keyboard shortcuts and the Undo bar
 - `test/`: board rules (`board-state.test.mjs`), the worker against Orca's stand-in host
   (`worker.test.mjs`), and a smoke test that calls every panel request (`handlers-smoke.test.mjs`)

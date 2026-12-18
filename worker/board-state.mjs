@@ -82,6 +82,8 @@ function cleanSource(source) {
 }
 
 /** A board from panel input; keeps placements of an existing board it replaces. */
+export const ARCHIVE_DEFAULT_DAYS = 14
+
 export function makeBoard(input, existing) {
   return {
     id: existing?.id ?? newId('board'),
@@ -105,6 +107,8 @@ export function makeBoard(input, existing) {
     reviewersAsked: existing?.reviewersAsked ?? {},
     // Autopilot waits while In review holds this many cards or more; 0 turns the gate off.
     reviewGate: Number.isInteger(input?.reviewGate) ? Math.min(Math.max(input.reviewGate, 0), 20) : 0,
+    // Done cards older than this many days are hidden until "Show archived"; 0 never hides them.
+    archiveAfterDays: Number.isInteger(input?.archiveAfterDays) ? Math.min(Math.max(input.archiveAfterDays, 0), 365) : ARCHIVE_DEFAULT_DAYS,
     autopilotDay: existing?.autopilotDay ?? input?.autopilotDay ?? '',
     autopilotCount: existing?.autopilotCount ?? input?.autopilotCount ?? 0,
     autopilotPauseUntil: existing?.autopilotPauseUntil ?? input?.autopilotPauseUntil ?? 0,

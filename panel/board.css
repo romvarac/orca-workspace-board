@@ -206,3 +206,7 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .toast[hidden] { display: none; }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast button { font-weight: 600; color: var(--primary); }
+
+/* Archive Done and backups. */
+.archive-toggle { margin-top: 4px; width: 100%; font-size: 12px; color: var(--muted); }
+.row-buttons { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -236,3 +236,32 @@ test('a deleted task and a deleted Done record come back with Undo', async () =>
   await assert.rejects(worker.request('task.restore', { task: { ...task, id: 'x', boardId: 'gone' } }), /board is gone/)
   await worker.deactivate()
 })
+
+import { BEFORE_RESTORE_KEY, RESTORE_STAGING_KEY, makeBackup, readBackup } from '../worker/backup.mjs'
+
+test('restoring a backup replaces the boards, and the restore can be undone', async () => {
+  const mine = storageWith({ name: 'Mine' }, [readyTask('t1', 'Current task')])
+  const backup = makeBackup(normalizeState({ boards: [{ id: 'old', name: 'From backup' }], tasks: [{ id: 'bt', boardId: 'old', title: 'Backed up' }] }), 0)
+  const { host, worker, saved } = await mount({ storage: { ...mine, [RESTORE_STAGING_KEY]: backup }, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+
+  const { summary } = await worker.request('backup.restore')
+  assert.deepEqual([summary.boards, summary.tasks], [1, 1])
+  assert.deepEqual(saved().boards.map((b) => b.name), ['From backup'])
+  assert.equal(host.data().storage[RESTORE_STAGING_KEY], undefined)
+  assert.equal((await worker.request('backup.info')).canUndoRestore, true)
+
+  await worker.request('backup.revert')
+  assert.deepEqual(saved().boards.map((b) => b.name), ['Mine'])
+  assert.deepEqual(saved().tasks.map((t) => t.title), ['Current task'])
+  assert.equal(host.data().storage[BEFORE_RESTORE_KEY], undefined)
+  await worker.deactivate()
+})
+
+test('a file that is not a backup is refused and changes nothing', async () => {
+  const { worker, saved } = await mount({ storage: { ...storageWith({ name: 'Mine' }), [RESTORE_STAGING_KEY]: { hello: 'world' } }, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  await assert.rejects(worker.request('backup.restore'), /not a Workspace Board backup/)
+  assert.deepEqual(saved().boards.map((b) => b.name), ['Mine'])
+  assert.equal(readBackup({ format: 'workspace-board-backup', formatVersion: 9, state: {} }).error.includes('format 9'), true)
+  assert.equal(readBackup({ format: 'workspace-board-backup', formatVersion: 1, state: { boards: [] } }).error, 'This backup has no boards in it.')
+  await worker.deactivate()
+})

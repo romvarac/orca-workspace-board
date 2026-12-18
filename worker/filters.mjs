@@ -58,3 +58,12 @@ export function passesFilters(flags, labels, { quick, label }) {
   for (const key of quick) if (flags.has(key)) return true
   return false
 }
+
+/**
+ * Whether a Done card is old enough to hide behind "Show archived". `since` is when it reached
+ * Done (or was removed); a card with no known time is never archived.
+ */
+export function isArchived(board, since, now = Date.now()) {
+  const days = board.archiveAfterDays ?? 0
+  return days > 0 && Number.isFinite(since) && since > 0 && now - since > days * 86400000
+}

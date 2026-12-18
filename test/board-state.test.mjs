@@ -832,3 +832,15 @@ test('a session linked by hand counts for its card, even with no workspace of it
   assert.equal(usage.get('identity:wt2:local:abc'), undefined)
   assert.deepEqual(normalizeState({ boards: [{ id: 'b', name: 'B' }], sessionLinks: { s1: 'w', s2: '', s3: 7 } }).sessionLinks, { s1: 'w' })
 })
+
+import { isArchived } from '../worker/filters.mjs'
+
+test('Done cards older than the board setting are archived, unknown times never are', () => {
+  const day = 86400000
+  const board = makeBoard({ name: 'B' })
+  assert.equal(board.archiveAfterDays, 14)
+  assert.deepEqual([isArchived(board, 0, 20 * day), isArchived(board, 5 * day, 20 * day), isArchived(board, 7 * day, 20 * day), isArchived(board, undefined, 20 * day)],
+    [false, true, false, false])
+  assert.equal(isArchived(makeBoard({ name: 'B', archiveAfterDays: 0 }), 1, 400 * day), false)
+  assert.equal(makeBoard({ name: 'B', archiveAfterDays: 9999 }).archiveAfterDays, 365)
+})

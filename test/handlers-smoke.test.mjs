@@ -35,6 +35,7 @@ test('every panel request runs without a missing name or method', async () => {
     ['projects.list', {}],
     ['board.standup', { boardId: 'b', hours: 24 }],
     ['board.stats', { boardId: 'b' }],
+    ['backup.info', {}],
     ['card.activity', { cardId: 't' }],
     ['workspace.open', { workspaceId: 'w1' }],
     ['card.details', { workspaceId: 'w1' }],

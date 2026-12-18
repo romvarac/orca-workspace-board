@@ -67,6 +67,7 @@ export function openDialog(b) {
   $('fAutopilot').checked = b?.autopilot ?? false
   $('fCap').value = String(b?.autopilotCap ?? 5)
   $('fGate').value = String(b?.reviewGate ?? 0)
+  $('fArchive').value = String(b?.archiveAfterDays ?? 14)
   $('fReviewers').value = (b?.reviewers ?? []).join(', ')
   fillProjectChoice($('fProject'), b?.defaultProjectId ?? '', 'Ask each time')
   $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
@@ -98,6 +99,7 @@ $('boardForm').addEventListener('submit', async (e) => {
     autopilot: $('fAutopilot').checked,
     autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
     reviewGate: Math.max(0, Number.parseInt($('fGate').value, 10) || 0),
+    archiveAfterDays: Math.max(0, Number.parseInt($('fArchive').value, 10) || 0),
     reviewers: $('fReviewers').value,
     promptTemplate: $('fTemplate').value
   }

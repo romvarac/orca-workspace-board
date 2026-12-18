@@ -14,7 +14,8 @@ import { ASK_FOR_PR_TEXT, needsPr } from '../worker/review-rules.mjs'
 import { attentionItems } from '../worker/attention.mjs'
 import { openBlockers } from '../worker/dependencies.mjs'
 import { SHORTCUTS, installShortcuts } from './shortcuts.js'
-import { QUICK_FILTERS, passesFilters, taskFlags, workspaceFlags } from '../worker/filters.mjs'
+import { QUICK_FILTERS, isArchived, passesFilters, taskFlags, workspaceFlags } from '../worker/filters.mjs'
+import './dialogs/backup.js'
 import { parseQuickAdd, resolveAfter } from '../worker/quick-add.mjs'
 import { formatTokens } from '../worker/usage.mjs'
 import { offerUndo, undoLast } from './undo.js'
@@ -28,6 +29,7 @@ import { offerUndo, undoLast } from './undo.js'
 
   let data = { boards: [], tasks: [], workspaces: [] }
   let boardId = store.get('board')
+  let showArchived = store.get('showArchived') === '1'
   let narrow = false
   const openLanes = new Map()
 
@@ -97,7 +99,18 @@ import { offerUndo, undoLast } from './undo.js'
     const done = (filtering ? [] : (data.done ?? [])).filter((d) => d.boardId === b.id)
       .filter((d) => !project || d.project === project)
       .filter((d) => !q || `${d.name} ${d.branch} ${d.project}`.toLowerCase().includes(q))
-    return { ws: shownWs, tasks, done }
+    // Old Done cards hide behind "Show archived"; a search still finds them.
+    const doneCol = doneColumn(b)
+    const now = Date.now()
+    const archived = {
+      tasks: tasks.filter((t) => taskColumn(b, t) === doneCol && isArchived(b, t.movedAt, now)),
+      ws: shownWs.filter((w) => columnFor(b, w) === doneCol && isArchived(b, b.placedAt?.[w.id], now)),
+      done: done.filter((d) => isArchived(b, d.removedAt, now))
+    }
+    const archivedCount = archived.tasks.length + archived.ws.length + archived.done.length
+    if (showArchived || q) return { ws: shownWs, tasks, done, archivedCount }
+    const hide = (list, gone) => list.filter((x) => !gone.includes(x))
+    return { ws: hide(shownWs, archived.ws), tasks: hide(tasks, archived.tasks), done: hide(done, archived.done), archivedCount }
   }
 
   function renderTabs() {
@@ -426,7 +439,7 @@ import { offerUndo, undoLast } from './undo.js'
     const host = $('board')
     host.textContent = ''
     host.classList.toggle('narrow', narrow)
-    const { ws, tasks, done } = visibleCards(b)
+    const { ws, tasks, done, archivedCount } = visibleCards(b)
     const doneCol = doneColumn(b)
     b.columns.forEach((col, i) => {
       const cards = [
@@ -452,6 +465,13 @@ import { offerUndo, undoLast } from './undo.js'
       const list = el('div', 'list')
       if (cards.length) list.append(...cards)
       else list.append(el('div', 'empty', 'Drop cards here'))
+      if (col.id === doneCol && (archivedCount || showArchived)) {
+        const toggle = el('button', 'archive-toggle', showArchived ? 'Hide archived' : `Show archived (${archivedCount})`)
+        toggle.type = 'button'
+        toggle.title = `Done cards older than ${b.archiveAfterDays} days (change it in board settings)`
+        toggle.onclick = () => { showArchived = !showArchived; store.set('showArchived', showArchived ? '1' : ''); render() }
+        list.append(toggle)
+      }
       box.append(list)
       box.dataset.col = col.id
       box.setAttribute('aria-label', col.name)

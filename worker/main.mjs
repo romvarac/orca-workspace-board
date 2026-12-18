@@ -20,6 +20,7 @@ import { installReview } from './handlers/review.mjs'
 import { installDrawer } from './handlers/drawer.mjs'
 import { installAnnounce } from './handlers/announce.mjs'
 import { installUsage } from './handlers/usage.mjs'
+import { installBackup } from './handlers/backup.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
 // The status bar keeps this worker running, so a light refresh keeps its counts current.
@@ -90,6 +91,7 @@ export default async function activate(orca) {
   const { runAutopilot } = installStart(ctx)
   installTaskHandlers(ctx)
   installDrawer(ctx)
+  installBackup(ctx)
   const { refreshUsage, usageIsStale } = installUsage(ctx)
 
   // Agent runs that started since the last snapshot: workspace id -> when the run started.
