@@ -6,9 +6,30 @@ import { cleanTaskDetails } from '../task-details.mjs'
 import { addEntry } from '../activity.mjs'
 import { buildStandup } from '../standup.mjs'
 import { buildStats } from '../stats.mjs'
-import { MAX_TEMPLATES, applyTemplate, makeTemplate } from '../templates.mjs'
+import { MAX_TEMPLATES, applyTemplate, describeRepeat, dueRepeats, makeTemplate } from '../templates.mjs'
+import { localDay } from '../backup.mjs'
 import { cleanBlockedBy, wouldCycle } from '../dependencies.mjs'
 import { cleanLabels } from '../filters.mjs'
+
+/** Adds a task to the first column of `board`, filled from `template` when there is one. */
+function createTask(state, board, title, template, { priority, labels, blockedBy } = {}) {
+  const from = template ? applyTemplate(template, { priority: priority ?? undefined, labels }) : { priority, labels }
+  const id = newId('task')
+  const task = {
+    id,
+    boardId: board.id,
+    title,
+    col: board.columns[0].id,
+    createdAt: Date.now(),
+    movedAt: Date.now(),
+    ...cleanTaskDetails(from),
+    labels: cleanLabels(from.labels),
+    // A new task cannot be part of a circle: nothing waits on it yet.
+    blockedBy: cleanBlockedBy(blockedBy, id)
+  }
+  state.tasks.push(task)
+  return task
+}
 
 export function installTaskHandlers(ctx) {
   const { orca, withState, findBoard, hasColumn, prCache } = ctx
@@ -76,25 +97,13 @@ export function installTaskHandlers(ctx) {
       const clean = cleanTaskTitle(title)
       if (!clean) throw Object.assign(new Error('A task needs a title'), { code: 'invalid_params' })
       if (state.tasks.length >= MAX_TASKS) throw Object.assign(new Error(`At most ${MAX_TASKS} tasks`), { code: 'invalid_params' })
-      const template = templateId ? state.templates.find((t) => t.id === templateId) : null
+      // No templateId: the board's default template, if it still exists. '' asks for none.
+      const wanted = templateId === undefined ? board.defaultTemplateId : templateId
+      const template = wanted ? state.templates.find((t) => t.id === wanted) ?? null : null
       if (templateId && !template) throw Object.assign(new Error('That template no longer exists'), { code: 'conflict' })
-      const from = template ? applyTemplate(template, { priority: priority ?? undefined, labels }) : { priority, labels }
-      const id = newId('task')
-      const task = {
-        id,
-        boardId,
-        title: clean,
-        col: board.columns[0].id,
-        createdAt: Date.now(),
-        movedAt: Date.now(),
-        ...cleanTaskDetails(from),
-        labels: cleanLabels(from.labels),
-        // A new task cannot be part of a circle: nothing waits on it yet.
-        blockedBy: cleanBlockedBy(blockedBy, id)
-      }
-      state.tasks.push(task)
+      const task = createTask(state, board, clean, template, { priority, labels, blockedBy })
       addEntry(state, task.id, template ? `Task created from template "${template.name}"` : 'Task created', Date.now(), 'created')
-      return { ok: true, taskId: id }
+      return { ok: true, taskId: task.id }
     })
   )
 
@@ -102,7 +111,7 @@ export function installTaskHandlers(ctx) {
   orca.panels.handle('template.save', ({ template: input }) =>
     withState((state) => {
       const existing = state.templates.find((t) => t.name.toLowerCase() === String(input?.name ?? '').trim().toLowerCase())
-      const template = makeTemplate(input, existing?.id ?? newId('tpl'))
+      const template = makeTemplate({ ...input, lastRun: existing?.lastRun ?? '' }, existing?.id ?? newId('tpl'))
       if (!template) throw Object.assign(new Error('A template needs a name'), { code: 'invalid_params' })
       if (!existing && state.templates.length >= MAX_TEMPLATES) throw Object.assign(new Error(`At most ${MAX_TEMPLATES} templates`), { code: 'invalid_params' })
       state.templates = existing ? state.templates.map((t) => (t.id === existing.id ? template : t)) : [...state.templates, template]
@@ -207,4 +216,24 @@ export function installTaskHandlers(ctx) {
     await orca.host.call('workspace.open', { workspaceId })
     return { ok: true }
   })
+
+  // Recurring tasks: on its day, a repeating template adds its task (named after the template) to
+  // its board, once. Called when the worker starts and every hour.
+  const runRepeats = () =>
+    withState((state) => {
+      const now = Date.now()
+      const today = localDay(now)
+      const due = dueRepeats(state.templates, state.boards, now, today)
+      for (const template of due) {
+        template.lastRun = today
+        if (state.tasks.length >= MAX_TASKS) continue
+        const board = state.boards.find((b) => b.id === template.repeatBoardId)
+        const task = createTask(state, board, cleanTaskTitle(template.name), template)
+        addEntry(state, task.id, `Added by the template "${template.name}", which repeats ${describeRepeat(template.repeat)}`, now, 'created')
+      }
+      return due.length
+    }, false).then((added) => { if (added) orca.panels.post('board.changed', {}) })
+      .catch((error) => orca.log(`Recurring tasks failed: ${error.message}`))
+
+  return { runRepeats }
 }

@@ -68,6 +68,11 @@ export function openDialog(b) {
   $('fCap').value = String(b?.autopilotCap ?? 5)
   $('fGate').value = String(b?.reviewGate ?? 0)
   $('fArchive').value = String(b?.archiveAfterDays ?? 14)
+  const pick = $('fTaskTemplate')
+  pick.textContent = ''
+  pick.append(new Option('None', ''))
+  for (const t of ui.data?.templates ?? []) pick.append(new Option(t.name, t.id))
+  pick.value = (ui.data?.templates ?? []).some((t) => t.id === b?.defaultTemplateId) ? b.defaultTemplateId : ''
   $('fReviewers').value = (b?.reviewers ?? []).join(', ')
   fillProjectChoice($('fProject'), b?.defaultProjectId ?? '', 'Ask each time')
   $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
@@ -100,6 +105,7 @@ $('boardForm').addEventListener('submit', async (e) => {
     autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
     reviewGate: Math.max(0, Number.parseInt($('fGate').value, 10) || 0),
     archiveAfterDays: Math.max(0, Number.parseInt($('fArchive').value, 10) || 0),
+    defaultTemplateId: $('fTaskTemplate').value,
     reviewers: $('fReviewers').value,
     promptTemplate: $('fTemplate').value
   }

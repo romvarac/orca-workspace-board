@@ -861,11 +861,30 @@ import { applyTemplate, cleanTemplates, findTemplate, makeTemplate } from '../wo
 
 test('templates are cleaned, found by tpl: word, and fill a new task', () => {
   const bug = makeTemplate({ name: ' Bug  fix ', description: 'Repro steps', criteria: 'Test added', checklist: [{ text: 'Write a failing test', done: true }], priority: 'high', labels: ['bug'] }, 'tpl1')
-  assert.deepEqual(bug, { id: 'tpl1', name: 'Bug fix', description: 'Repro steps', criteria: 'Test added', checklist: [{ text: 'Write a failing test', done: false }], priority: 'high', labels: ['bug'] })
+  assert.deepEqual(bug, { id: 'tpl1', name: 'Bug fix', description: 'Repro steps', criteria: 'Test added', checklist: [{ text: 'Write a failing test', done: false }], priority: 'high', labels: ['bug'], repeat: null, repeatBoardId: '', lastRun: '' })
   assert.equal(makeTemplate({ name: '  ' }, 'x'), null)
   const all = cleanTemplates([bug, makeTemplate({ name: 'Bump deps' }, 'tpl2'), { id: 'bad' }])
   assert.deepEqual(['bug-fix', 'bug', 'bu', 'bump', 'nothing'].map((w) => findTemplate(all, w)?.id ?? null), ['tpl1', 'tpl1', null, 'tpl2', null])
   assert.deepEqual(applyTemplate(bug, { labels: ['ui'] }).labels, ['bug', 'ui'])
   assert.equal(applyTemplate(bug, { priority: 'low' }).priority, 'low')
   assert.deepEqual(parseQuickAdd('Login breaks tpl:bug !low'), { title: 'Login breaks', priority: 'low', labels: [], after: [], template: 'bug' })
+})
+
+import { cleanRepeat, describeRepeat, dueRepeats } from '../worker/templates.mjs'
+
+test('repeating templates are due on their day only, once, and only for a board that exists', () => {
+  const monday = new Date(2026, 11, 21, 9).getTime() // a Monday, the 21st
+  const t = (repeat, extra = {}) => ({ name: 'x', repeat, repeatBoardId: 'b', lastRun: '', ...extra })
+  const boards = [{ id: 'b' }]
+  const due = (tpl) => dueRepeats([tpl], boards, monday, '2026-12-21').length === 1
+  assert.deepEqual([
+    due(t({ kind: 'weekly', day: 1 })),
+    due(t({ kind: 'weekly', day: 2 })),
+    due(t({ kind: 'monthly', date: 21 })),
+    due(t({ kind: 'weekly', day: 1 }, { lastRun: '2026-12-21' })),
+    due(t({ kind: 'weekly', day: 1 }, { repeatBoardId: 'gone' })),
+    due(t(null))
+  ], [true, false, true, false, false, false])
+  assert.deepEqual([cleanRepeat({ kind: 'monthly', date: 31 }), cleanRepeat({ kind: 'weekly', day: 0 })], [null, { kind: 'weekly', day: 0 }])
+  assert.deepEqual([describeRepeat({ kind: 'weekly', day: 1 }), describeRepeat({ kind: 'monthly', date: 1 })], ['every Monday', 'on day 1 of each month'])
 })

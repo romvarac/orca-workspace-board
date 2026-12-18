@@ -90,6 +90,8 @@
     <label class="check"><input id="fMerged" type="checkbox" checked> Move a card to Done when its pull request (GitHub) or merge request (GitLab) is merged</label>
     <label for="fArchive">Hide Done cards after this many days behind "Show archived" (0 = never)</label>
     <input id="fArchive" type="number" min="0" max="365" value="14">
+    <label for="fTaskTemplate">New tasks start from this template (quick add <code>tpl:none</code> skips it)</label>
+    <select id="fTaskTemplate"><option value="">None</option></select>
     <fieldset class="backup">
       <legend>Backup (all boards, tasks and history)</legend>
       <div class="row-buttons">
@@ -179,6 +181,10 @@
       <div class="row-buttons">
         <input id="tTplName" placeholder="Name, e.g. Bug fix" maxlength="40" aria-label="Template name">
         <button id="tTplSave" type="button">Save these details as a template</button>
+      </div>
+      <div class="row-buttons">
+        <label for="tTplRepeat">Add a task from it to this board</label>
+        <select id="tTplRepeat"></select>
       </div>
       <p id="tTplNote" class="muted">Filling from a template replaces the description, criteria, checklist, priority and labels above. Quick add takes <code>tpl:name</code> too.</p>
     </fieldset>

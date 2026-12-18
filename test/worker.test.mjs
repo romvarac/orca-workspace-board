@@ -305,3 +305,35 @@ test('a task added from a template gets its details, and saving a name again rep
   await assert.rejects(worker.request('task.add', { boardId: 'b', title: 'X', templateId }), /template no longer exists/)
   await worker.deactivate()
 })
+
+test('a board default template fills new tasks unless another or none is asked for', async () => {
+  const { worker, saved } = await mount({ storage: storageWith(), results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  const { templateId } = await worker.request('template.save', { template: { name: 'Feature', criteria: 'Demo it', labels: ['feat'] } })
+  await worker.request('board.save', { boardId: 'b', board: { ...saved().boards[0], defaultTemplateId: templateId } })
+
+  await worker.request('task.add', { boardId: 'b', title: 'Uses default' })
+  await worker.request('task.add', { boardId: 'b', title: 'Asks for none', templateId: '' })
+  const [withDefault, without] = saved().tasks.slice(-2)
+  assert.deepEqual([withDefault.criteria, withDefault.labels], ['Demo it', ['feat']])
+  assert.deepEqual([without.criteria, without.labels], ['', []])
+
+  // A deleted default template is skipped, not an error.
+  await worker.request('template.delete', { templateId })
+  await worker.request('task.add', { boardId: 'b', title: 'After delete' })
+  assert.equal(saved().tasks.at(-1).criteria, '')
+  await worker.deactivate()
+})
+
+test('a template that repeats today adds its task once when the worker starts', async () => {
+  const today = new Date()
+  const storage = storageWith()
+  storage[STORE_KEY].templates = [{ id: 'tpl', name: 'Weekly deps bump', criteria: 'CI green', repeat: { kind: 'weekly', day: today.getDay() }, repeatBoardId: 'b', lastRun: '' }]
+  const { worker, saved } = await mount({ storage, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  await worker.request('board.snapshot')
+  const added = saved().tasks.filter((t) => t.title === 'Weekly deps bump')
+  assert.equal(added.length, 1)
+  assert.equal(added[0].criteria, 'CI green')
+  assert.match(saved().activity[added[0].id][0].text, /^Added by the template "Weekly deps bump", which repeats every /)
+  assert.match(saved().templates[0].lastRun, /^\d{4}-\d{2}-\d{2}$/)
+  await worker.deactivate()
+})

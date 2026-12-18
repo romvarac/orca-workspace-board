@@ -91,11 +91,12 @@ export default async function activate(orca) {
   ctx.announce = announce
   const { pollPrs, prChecked, requestReviewers, PR_POLL_MS } = installReview(ctx)
   const { runAutopilot } = installStart(ctx)
-  installTaskHandlers(ctx)
+  const { runRepeats } = installTaskHandlers(ctx)
   installDrawer(ctx)
   const { dailyBackup } = installBackup(ctx)
-  void dailyBackup()
-  every(DAILY_BACKUP_CHECK_MS, () => void dailyBackup())
+  // The day's backup comes first, so it holds the boards from before any recurring task is added.
+  void dailyBackup().then(runRepeats)
+  every(DAILY_BACKUP_CHECK_MS, () => { void dailyBackup().then(runRepeats) })
   const { refreshUsage, usageIsStale } = installUsage(ctx)
 
   // Agent runs that started since the last snapshot: workspace id -> when the run started.

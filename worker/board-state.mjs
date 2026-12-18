@@ -101,6 +101,8 @@ export function makeBoard(input, existing) {
     // Start and Autopilot defaults: '' means none chosen.
     defaultProjectId: cleanText(input?.defaultProjectId, 200),
     defaultAgent: START_AGENTS.includes(input?.defaultAgent) ? input.defaultAgent : '',
+    // New tasks start from this template unless another (or tpl:none) is given; '' for none.
+    defaultTemplateId: cleanText(input?.defaultTemplateId, 100),
     defaultOpen: input?.defaultOpen === true,
     autopilot: input?.autopilot === true,
     autopilotCap: Number.isInteger(input?.autopilotCap) ? Math.min(Math.max(input.autopilotCap, 1), AUTOPILOT_CAP_MAX) : 5,

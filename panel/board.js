@@ -621,13 +621,17 @@ import { offerUndo, undoLast } from './undo.js'
       ...data.workspaces.filter((w) => belongsTo(b, w)).map((w) => ({ id: w.id, name: w.name }))
     ]
     const { ids, missing } = resolveAfter(parsed.after, choices)
-    const template = parsed.template ? findTemplate(data.templates ?? [], parsed.template) : null
-    // Without a template the task is medium unless the line said otherwise; with one, the template decides.
-    const priority = parsed.priority ?? (template ? null : 'medium')
-    await act('task.add', { boardId: b.id, title: parsed.title, priority, labels: parsed.labels, blockedBy: ids, templateId: template?.id })
+    const none = parsed.template?.toLowerCase() === 'none'
+    const template = parsed.template && !none ? findTemplate(data.templates ?? [], parsed.template) : null
+    // No tpl: leaves it to the board's default template; tpl:none asks for none. A template
+    // decides the priority unless the line gives one; without any, a task is medium.
+    const templateId = none ? '' : template?.id
+    const usesTemplate = !!template || (!none && !parsed.template && !!b.defaultTemplateId)
+    const priority = parsed.priority ?? (usesTemplate ? null : 'medium')
+    await act('task.add', { boardId: b.id, title: parsed.title, priority, labels: parsed.labels, blockedBy: ids, templateId: parsed.template && !none && !template ? '' : templateId })
     const problems = []
     if (missing.length) problems.push(`no single card matched after:${missing.join(', after:')} (set its blockers in Details)`)
-    if (parsed.template && !template) {
+    if (parsed.template && !none && !template) {
       const names = (data.templates ?? []).map((t) => t.name).join(', ')
       problems.push(`no single template matched tpl:${parsed.template} (${names ? `templates: ${names}` : 'none saved yet'})`)
     }
