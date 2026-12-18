@@ -36,7 +36,10 @@
 
 <div id="dialog" class="overlay" hidden>
   <form id="boardForm" class="dialog" role="dialog" aria-labelledby="dlgTitle">
-    <h2 id="dlgTitle">New board</h2>
+    <div class="drawer-head">
+      <h2 id="dlgTitle">New board</h2>
+      <button id="fClose" type="button" aria-label="Close without saving" title="Close without saving (Esc)">✕</button>
+    </div>
     <label for="fName">Name</label>
     <input id="fName" maxlength="60" required>
     <fieldset>
@@ -92,7 +95,7 @@
     <input id="fArchive" type="number" min="0" max="365" value="14">
     <label for="fTaskTemplate">New tasks start from this template (quick add <code>tpl:none</code> skips it)</label>
     <select id="fTaskTemplate"><option value="">None</option></select>
-    <fieldset class="backup">
+    <fieldset id="bkSection" class="backup">
       <legend>Backup (all boards, tasks and history)</legend>
       <div class="row-buttons">
         <button id="bkSave" type="button">Save a backup…</button>

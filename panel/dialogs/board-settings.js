@@ -77,6 +77,8 @@ export function openDialog(b) {
   fillProjectChoice($('fProject'), b?.defaultProjectId ?? '', 'Ask each time')
   $('fTemplate').value = b?.promptTemplate ?? DEFAULT_PROMPT_TEMPLATE
   $('fDelete').hidden = !b || ui.data.boards.length <= 1
+  // Backups cover every board, so they belong to Board settings, not to New board.
+  $('bkSection').hidden = !b
   $('dialog').hidden = false
   $('fName').focus()
 }
@@ -120,11 +122,20 @@ $('boardForm').addEventListener('submit', async (e) => {
   }
 })
 $('fCancel').onclick = closeDialog
+$('fClose').onclick = closeDialog
 $('fDelete').onclick = async () => {
   if (!editing) return
   const id = editing.id
   closeDialog()
   await ui.act('board.delete', { boardId: id })
 }
-$('dialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog() })
+// Escape closes it wherever focus is, and so does a click on the dark area around the form. The
+// click must start there too, so selecting text in a field and letting go outside does not close it.
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('dialog').hidden) closeDialog() })
+let downOnBackdrop = false
+$('dialog').addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === $('dialog') })
+$('dialog').addEventListener('click', (e) => {
+  if (downOnBackdrop && e.target === $('dialog')) closeDialog()
+  downOnBackdrop = false
+})
 $('editBoard').onclick = () => { const b = ui.board(); if (b) openDialog(b) }
