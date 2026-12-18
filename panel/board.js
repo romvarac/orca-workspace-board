@@ -317,7 +317,7 @@ import { installSearch } from './search.js'
       u.setAttribute('aria-label', 'New output')
       top.append(u)
     }
-    const meta = el('div', 'meta', [ws.project, ws.branch].filter(Boolean).join(' · '))
+    const meta = el('div', 'meta', [ws.project, ws.branch].filter(Boolean).join('\n'))
     const row = el('div', 'row')
     const state = ws.status?.state ?? 'none'
     const missingPr = needsPr(ws, columnFor(b, ws))
@@ -441,7 +441,7 @@ import { installSearch } from './search.js'
     card.tabIndex = 0
     const top = el('div', 'top')
     top.append(el('span', 'name', d.name))
-    const meta = el('div', 'meta', [d.project, d.branch].filter(Boolean).join(' · '))
+    const meta = el('div', 'meta', [d.project, d.branch].filter(Boolean).join('\n'))
     const row = el('div', 'row')
     row.append(el('span', 'chip inactive', 'Removed'))
     if (d.tokens) row.append(el('span', 'tokens', `${formatTokens(d.tokens)} tokens`))
