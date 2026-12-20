@@ -157,6 +157,8 @@ export function makeBoard(input, existing) {
     reviewGate: Number.isInteger(input?.reviewGate) ? Math.min(Math.max(input.reviewGate, 0), 20) : 0,
     // Done cards older than this many days are hidden until "Show archived"; 0 never hides them.
     archiveAfterDays: Number.isInteger(input?.archiveAfterDays) ? Math.min(Math.max(input.archiveAfterDays, 0), 365) : ARCHIVE_DEFAULT_DAYS,
+    // Remind to remove a merged card's workspace this many days after it entered Done; 0 never reminds.
+    cleanupDays: Number.isInteger(input?.cleanupDays) ? Math.min(Math.max(input.cleanupDays, 0), 60) : 7,
     autopilotDay: existing?.autopilotDay ?? input?.autopilotDay ?? '',
     autopilotCount: existing?.autopilotCount ?? input?.autopilotCount ?? 0,
     autopilotPauseUntil: existing?.autopilotPauseUntil ?? input?.autopilotPauseUntil ?? 0,

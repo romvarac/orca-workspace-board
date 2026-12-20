@@ -87,6 +87,7 @@ export function openDialog(b) {
   $('fCap').value = String(b?.autopilotCap ?? 5)
   $('fGate').value = String(b?.reviewGate ?? 0)
   $('fArchive').value = String(b?.archiveAfterDays ?? 14)
+  $('fCleanup').value = String(b?.cleanupDays ?? 7)
   const pick = $('fTaskTemplate')
   pick.textContent = ''
   pick.append(new Option('None', ''))
@@ -131,6 +132,7 @@ $('boardForm').addEventListener('submit', async (e) => {
     autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
     reviewGate: Math.max(0, Number.parseInt($('fGate').value, 10) || 0),
     archiveAfterDays: Math.max(0, Number.parseInt($('fArchive').value, 10) || 0),
+    cleanupDays: Math.min(60, Math.max(0, Number.parseInt($('fCleanup').value, 10) || 0)),
     defaultTemplateId: $('fTaskTemplate').value,
     reviewers: $('fReviewers').value,
     promptTemplate: $('fTemplate').value

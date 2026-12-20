@@ -27,6 +27,7 @@
       <option value="low">Low priority</option>
     </select>
     <button id="standup" type="button">Standup</button>
+    <button id="releaseNotes" type="button">Release notes</button>
     <button id="stats" type="button">Stats</button>
     <button id="addTask" class="primary" type="button">Add task</button>
     <button id="newFeature" type="button">New feature</button>
@@ -116,6 +117,8 @@
     <p id="fDevHint" class="muted" hidden>This board has no Testing column, so cards will not move.</p>
     <label for="fArchive">Hide Done cards after this many days behind "Show archived" (0 = never)</label>
     <input id="fArchive" type="number" min="0" max="365" value="14">
+    <label for="fCleanup">Remind me to remove a workspace this many days after its request merged (0 = never)</label>
+    <input id="fCleanup" type="number" min="0" max="60" value="7">
     <label for="fTaskTemplate">New tasks start from this template (quick add <code>tpl:none</code> skips it)</label>
     <select id="fTaskTemplate"><option value="">None</option></select>
     <fieldset id="bkSection" class="backup">
@@ -231,6 +234,7 @@
       <p id="tTplNote" class="muted">Filling from a template replaces the description, criteria, checklist, priority and labels above. Quick add takes <code>tpl:name</code> too.</p>
     </fieldset>
     <p id="tReady" class="muted"></p>
+    <div id="tReadyCheck" aria-live="polite"></div>
     <div class="actions">
       <span class="spacer"></span>
       <button id="tCancel" type="button">Cancel</button>
@@ -340,6 +344,24 @@
       <span id="suCopied" class="muted" role="status"></span>
       <span class="spacer"></span>
       <button id="suCopy" class="primary" type="button">Copy</button>
+    </div>
+  </div>
+</div>
+<div id="releaseNotesDialog" class="overlay" hidden>
+  <div class="dialog" role="dialog" aria-labelledby="rnTitle">
+    <div class="drawer-head">
+      <h2 id="rnTitle">Release notes</h2>
+      <button id="rnClose" type="button" aria-label="Close">✕</button>
+    </div>
+    <label for="rnFrom">From</label>
+    <input id="rnFrom" type="date">
+    <label for="rnTo">To (included)</label>
+    <input id="rnTo" type="date">
+    <textarea id="rnText" rows="16" readonly aria-label="Release notes text"></textarea>
+    <div class="actions">
+      <span id="rnCopied" class="muted" role="status"></span>
+      <span class="spacer"></span>
+      <button id="rnCopy" class="primary" type="button">Copy</button>
     </div>
   </div>
 </div>

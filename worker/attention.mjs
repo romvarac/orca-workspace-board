@@ -11,7 +11,7 @@ const STUCK_MS = 3 * 86400000
 const DEV_WAIT_MS = 2 * 86400000
 const FIX_LABELS = new Set(['Changes requested', 'Open threads', 'Conflicts'])
 // Most urgent first: an agent blocked on you beats a red build beats a review to act on.
-const ORDER = ['needs-you', 'silent', 'ci-failing', 'changes', 'loop-gave-up', 'rebase-gave-up', 'ask-pr-gave-up', 'over-budget', 'due', 'ready-to-merge', 'no-pr', 'dev-waiting', 'stuck', 'autopilot-failed']
+const ORDER = ['needs-you', 'silent', 'ci-failing', 'changes', 'loop-gave-up', 'rebase-gave-up', 'ask-pr-gave-up', 'over-budget', 'due', 'ready-to-merge', 'no-pr', 'dev-waiting', 'stuck', 'autopilot-failed', 'cleanup']
 
 const isLocal = (ws) => !ws.hostId || ws.hostId === 'local'
 const days = (ms) => Math.floor(ms / 86400000)
@@ -63,6 +63,12 @@ export function attentionItems(data, now = Date.now()) {
         reasons.push({ key: 'stuck', label: `${name} for ${days(now - since)} days${data.boards.length > 1 ? ` on ${board.name}` : ''}`, action: 'open' })
         break
       }
+    }
+    // Only a reminder: the plugin API cannot remove a workspace, so the row opens it in Orca.
+    const cleanupOwner = boards.find((b) => b.cleanupDays > 0)
+    const doneSince = cleanupOwner?.placedAt?.[ws.id]
+    if (cleanupOwner && pr?.state === 'MERGED' && columnFor(cleanupOwner, ws) === doneColumn(cleanupOwner) && doneSince && now - doneSince > cleanupOwner.cleanupDays * 86400000) {
+      reasons.push({ key: 'cleanup', label: `Merged ${days(now - doneSince) === 1 ? '1 day' : `${days(now - doneSince)} days`} ago: remove its workspace`, action: 'open' })
     }
     if (reasons.length) items.push({ kind: 'workspace', id: ws.id, name: ws.name, project: ws.project ?? '', boards: boards.map((b) => b.name), reasons, ws })
   }

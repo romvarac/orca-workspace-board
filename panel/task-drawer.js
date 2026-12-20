@@ -1,7 +1,9 @@
 // The task details drawer: title, description, acceptance criteria and a checklist.
 import { CHECKLIST_MAX, readiness } from '../worker/task-details.mjs'
+import { readyCheck } from '../worker/ready-check.mjs'
 import { drawNotes } from './card-notes.js'
 import { closable } from './overlay.js'
+import { el } from './ui.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -38,6 +40,26 @@ function drawChecklist() {
 function drawReadiness() {
   const { ready, missing } = readiness({ description: $('tDescription').value, criteria: $('tCriteria').value })
   $('tReady').textContent = ready ? 'Ready for an agent.' : `Not ready for an agent yet: add ${missing.join(' and ')}.`
+  drawReadyCheck()
+}
+
+// Advice only: it never blocks Save or Start. Redrawn on open and on every edit.
+function drawReadyCheck() {
+  const { ok, notes } = readyCheck({
+    title: $('tTitle').value,
+    description: $('tDescription').value,
+    criteria: $('tCriteria').value,
+    checklist: current.checklist
+  })
+  const box = $('tReadyCheck')
+  box.textContent = ''
+  if (ok) {
+    box.append(el('p', 'muted', 'Looks ready.'))
+    return
+  }
+  const list = el('ul', 'muted')
+  for (const note of notes) list.append(el('li', null, note.text))
+  box.append(list)
 }
 
 function formFields() {
@@ -170,6 +192,7 @@ export function isTaskDrawerOpen() {
 
 $('tDescription').addEventListener('input', drawReadiness)
 $('tCriteria').addEventListener('input', drawReadiness)
+$('tTitle').addEventListener('input', drawReadiness)
 $('tNewStep').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return
   e.preventDefault()

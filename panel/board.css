@@ -112,6 +112,7 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .row.dev { font-size: 12px; color: var(--muted); }
 .row.dev.on { color: #4ade9b; }
 .row.dev.stale { color: #f5b83d; }
+.row.deploy-failed { font-size: 12px; color: var(--danger); }
 
 /* Task details. */
 .warn { color: #f5b83d; margin: 0; }

@@ -18,8 +18,8 @@ Each plan ships working software on its own. Plan details live in their own file
 |---|---|---|---|
 | 0. Stats for the trial week | Phase 0's numbers come from Stats, not by hand | Shipped in v0.23.0 | — |
 | 1. Dev and prod branches | A merge into a dev branch moved the card to Done and unblocked tasks waiting on it; work sitting on dev went unnoticed | Shipped in v0.23.0 | `2026-12-20-dev-prod-environments.md` |
-| 3. Factory loop | Removes the remaining clicks between "agent finished" and "ready for review" | Draft plan, not started | `2026-12-20-factory-loop.md` |
-| 2. Multi-repo features | One change across several repos has no shared view and no merge order | To write | — |
+| 3. Factory loop | Removes the remaining clicks between "agent finished" and "ready for review" | Built (on master, 5cb2de9; not yet released) | `2026-12-20-factory-loop.md` |
+| 2. Multi-repo features | One change across several repos has no shared view and no merge order | Built (branch feat/multi-repo-features) | `2026-12-20-multi-repo-features.md` |
 
 **Order after Phase 0** (decided by its numbers, not by plan number):
 - first-pass yield under about 70%, or a person clicks Fix it / Ask for PR on most cards → Plan 3
@@ -98,7 +98,7 @@ The detailed plan is `2026-12-20-factory-loop.md`. Decisions it must keep:
   repos merged.
 - Swimlanes (one row per feature) come after the roll-up card, only if the card is not enough.
 
-## Later (not in a plan yet)
+## Later (built: `2026-12-20-later-items.md`; Ready check is rule-based, clean-up is a reminder)
 
 Small, independent, each worth doing when it is the next bottleneck:
 

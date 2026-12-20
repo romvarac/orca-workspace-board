@@ -7,6 +7,7 @@ import { addEntry } from '../activity.mjs'
 import { relaunch } from './agent-host.mjs'
 import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from '../merge.mjs'
 import { readDev } from '../env-status.mjs'
+import { deployDue, deployEligible, isSafeEnvironment, knownMergeSha, nextDeployEntry, readDeploy } from '../deploy-status.mjs'
 import { CONFLICT_LABELS, REBASE_PROMPT } from '../loop.mjs'
 import { reviewerCommand, reviewerPlan } from '../review-rules.mjs'
 
@@ -27,7 +28,7 @@ export function nextPrEntry(prev, read, now) {
 }
 
 export function installReview(ctx) {
-  const { orca, withState, prCache, devCache, forcedPr, tools, START_AGENTS } = ctx
+  const { orca, withState, prCache, devCache, deployCache, forcedPr, tools, START_AGENTS } = ctx
 
   // Asks each board's reviewers to review new requests, once per request. Marked as asked before
   // the command runs, so a failure is reported in the card's history rather than retried forever.
@@ -89,6 +90,37 @@ export function installReview(ctx) {
     }
   }
 
+  // Reads whether a merged request reached the deploy environment, for recent Done cards only. A
+  // failure is logged and the previous answer kept. Returns whether the stored answer changed.
+  const unsafeLogged = new Set()
+  async function refreshDeploy(ws, tool, environment, state) {
+    if (!environment) return deployCache.delete(ws.id)
+    if (!isSafeEnvironment(environment)) {
+      if (!unsafeLogged.has(environment)) {
+        unsafeLogged.add(environment)
+        orca.log(`Unsafe deploy environment: ${environment.slice(0, 80)}`)
+      }
+      return deployCache.delete(ws.id)
+    }
+    const provider = DEV_PROVIDERS[tool]
+    const pr = prCache.get(ws.id)?.pr
+    const now = Date.now()
+    const card = { ...ws, pr }
+    // A card that no longer qualifies drops its old line.
+    if (!deployEligible(state, card, now)) return deployCache.delete(ws.id)
+    const prev = deployCache.get(ws.id)
+    const current = prev?.environment === environment ? prev : undefined
+    if (!provider || !deployDue(state, card, current, now)) return false
+    const before = JSON.stringify(prev?.deploy ?? null)
+    try {
+      deployCache.set(ws.id, nextDeployEntry(prev, { ...(await readDeploy(ws, provider, environment, pr, knownMergeSha(prev, pr.number))), number: pr.number }, environment, Date.now()))
+    } catch (error) {
+      orca.log(`deploy status failed in ${ws.name}: ${error?.message ?? error}`)
+      deployCache.set(ws.id, nextDeployEntry(prev, undefined, environment, Date.now()))
+    }
+    return JSON.stringify(deployCache.get(ws.id).deploy) !== before
+  }
+
   let polling = false
 
   async function pollPrs() {
@@ -111,6 +143,15 @@ export function installReview(ctx) {
         }
       } catch (error) {
         orca.log(`dev status failed: ${error?.message ?? error}`)
+      }
+      let deploy = null
+      try {
+        deploy = {
+          environment: String((await orca.settings.get('deployEnvironment')) ?? '').trim(),
+          state: dev?.state ?? normalizeState(await orca.storage.get(STORE_KEY))
+        }
+      } catch (error) {
+        orca.log(`deploy status failed: ${error?.message ?? error}`)
       }
       // After a restart the cache is empty: take the stored status, so `since` carries over.
       if (dev && !devCache.size) {
@@ -135,6 +176,7 @@ export function installReview(ctx) {
             const tool = knownTool(ws)
             if (tool) tools[tool] = 'ok'
             if (dev && await refreshDev(ws, tool, dev.setting, dev.state)) changed = true
+            if (deploy && await refreshDeploy(ws, tool, deploy.environment, deploy.state)) changed = true
           } catch (error) {
             prCache.set(ws.id, nextPrEntry(prCache.get(ws.id), null, Date.now()))
             if (error.tool) {
@@ -148,6 +190,9 @@ export function installReview(ctx) {
       await Promise.all(workers)
       const live = new Set(ctx.lastList.map((w) => w.id))
       for (const id of prCache.keys()) if (!live.has(id)) prCache.delete(id)
+      for (const id of deployCache.keys()) {
+        if (!live.has(id) && deployCache.delete(id)) changed = true
+      }
       for (const id of devCache.keys()) {
         if (!live.has(id) && devCache.delete(id)) changed = true
       }
@@ -160,7 +205,7 @@ export function installReview(ctx) {
           const merged = applyMerged(s, ctx.lastList, prs)
           return applyOnDev(s, ctx.lastList, devs) || merged
         })
-        const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null, dev: devCache.get(w.id)?.dev ?? null }))
+        const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null, dev: devCache.get(w.id)?.dev ?? null, deploy: deployCache.get(w.id)?.deploy ?? null }))
         void ctx.announce(withPr)
         void requestReviewers(withPr)
       }

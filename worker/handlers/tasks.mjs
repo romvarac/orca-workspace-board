@@ -6,6 +6,7 @@ import { cleanTaskDetails } from '../task-details.mjs'
 import { addEntry } from '../activity.mjs'
 import { buildStandup } from '../standup.mjs'
 import { buildStats } from '../stats.mjs'
+import { buildReleaseNotes } from '../release-notes.mjs'
 import { searchCards } from '../search.mjs'
 import { MAX_TEMPLATES, applyTemplate, describeRepeat, dueRepeats, makeTemplate } from '../templates.mjs'
 import { localDay } from '../backup.mjs'
@@ -279,6 +280,25 @@ export function installTaskHandlers(ctx) {
     const period = STANDUP_HOURS.has(hours) ? hours : 24
     const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
     return { text: buildStandup(state, board, withPr, period) }
+  })
+
+  const MAX_NOTES_DAYS = 366
+  const parseDay = (value) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''))
+    const date = m && new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    if (!date || localDay(date.getTime()) !== value) throw Object.assign(new Error('Dates look like 2026-12-18'), { code: 'invalid_params' })
+    return date
+  }
+  orca.panels.handle('board.releaseNotes', async ({ boardId, from, to }) => {
+    const first = parseDay(from)
+    const last = parseDay(to)
+    if (first > last) throw Object.assign(new Error('The first day must not be after the last day'), { code: 'invalid_params' })
+    const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
+    if (Math.round((end - first) / 86400000) > MAX_NOTES_DAYS) throw Object.assign(new Error(`Pick at most ${MAX_NOTES_DAYS} days`), { code: 'invalid_params' })
+    const state = normalizeState(await orca.storage.get(STORE_KEY))
+    const board = findBoard(state, boardId)
+    const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+    return { text: buildReleaseNotes(state, board, withPr, first.getTime(), end.getTime()) }
   })
 
   orca.panels.handle('board.stats', async ({ boardId }) => {

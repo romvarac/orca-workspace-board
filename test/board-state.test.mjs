@@ -1233,3 +1233,22 @@ test('a successful PR read stamps okAt with its start; a failed one keeps the pr
   assert.deepEqual(nextPrEntry({ pr, at: 200, okAt: 190 }, null, 300), { pr, at: 300, okAt: 190 })
   assert.deepEqual(nextPrEntry(undefined, null, 300), { pr: null, at: 300, okAt: null })
 })
+
+test('a merged card that sat in Done long enough reminds you to remove its workspace', () => {
+  const cleanup = (daysAgo, cleanupDays, prState = 'MERGED') => {
+    const state = normalizeState({ boards: [{ id: 'b', name: 'Team', cleanupDays }], tasks: [] })
+    state.boards[0].place.m = 'done'
+    state.boards[0].placedAt.m = NOON - daysAgo * 86400000
+    const pr = { kind: 'PR', number: 1, state: prState, label: 'Merged', checks: 'none' }
+    return attentionItems({ ...state, workspaces: [{ ...ws('m', 'inactive'), hostId: 'local', pr }] }, NOON)
+  }
+  const eight = cleanup(8, 7)
+  assert.deepEqual(eight.map((i) => i.reasons.map((r) => `${r.key}:${r.action}`)), [['cleanup:open']])
+  assert.equal(eight[0].reasons[0].label, 'Merged 8 days ago: remove its workspace')
+  assert.equal(cleanup(1.5, 1)[0].reasons[0].label, 'Merged 1 day ago: remove its workspace')
+  assert.deepEqual(cleanup(6, 7), [])
+  assert.deepEqual(cleanup(8, 0), [])
+  assert.deepEqual(cleanup(8, 7, 'OPEN'), [])
+  assert.equal(normalizeState({ boards: [{ id: 'b', cleanupDays: 99 }], tasks: [] }).boards[0].cleanupDays, 60)
+  assert.equal(normalizeState({ boards: [{ id: 'b' }], tasks: [] }).boards[0].cleanupDays, 7)
+})

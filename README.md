@@ -62,6 +62,9 @@ Or from a terminal, while Orca is running:
 
 - **Details**: description, acceptance criteria and a checklist. A board can refuse to start
   tasks without a description and criteria.
+- **Ready check**: Details lists what is unclear, untestable, vague or too big, for example
+  "Add acceptance criteria" or "Consider Split". It is a quick rule-based check, not an agent, and
+  it never blocks Start.
 - **Priority**: High, Medium or Low. Columns sort by priority, and you can filter on it.
 - **Labels**: tag tasks, then filter on a label.
 - **Blocked by**: a task can wait for other cards. It can't start until they are done.
@@ -219,17 +222,42 @@ The board follows both.
 - **Nothing new to allow.** It uses the same `gh` or `glab` sign-in as the rest of this section,
   and nothing else.
 
+### Deployed, not just merged
+
+Merged is not always deployed. Set `deployEnvironment` (for example `production`) in **Settings →
+Plugins → Workspace Board**, and a Done card whose request merged shows one more line:
+
+- **`deployed to production`** (green): the merge commit has a successful deployment there.
+- **`deploying to production`** (amber): a deployment of it exists and has not finished.
+- **`deploy to production failed`** (red): the deployment failed or was canceled.
+- **`not deployed to production yet`**: the environment has deployments, none of this merge.
+- No line: the environment has never had a deployment, or the setting is empty (off, the default).
+
+It reads GitHub deployments or GitLab environments with your own `gh` or `glab` sign-in, only for
+Done cards whose request merged in the last 14 days, and at most once per 15 minutes for each.
+Only a deployment of this exact merge commit counts: if your pipeline deploys several merges at
+once (scheduled, tag-based or "latest main"), the earlier merges show `not deployed to production yet`.
+The
+name may use only letters, digits, `.`, `_` and `-`, up to 60 characters; any other name is refused
+and the plugin log says "Unsafe deploy environment".
+
 ### Staying on top
 
 - **Needs attention**: the first tab lists everything waiting on you, across all boards, with
   the action for each. A branch that has sat on dev for more than two days with no request into
   prod shows as "On dev N days, no prod request"; the row clears once a request into the default
-  branch is open.
+  branch is open. Seven days after a card's request merged and it entered Done, a "Merged N days
+  ago: remove its workspace" row reminds you; change the days per board in settings (0 = never).
+  The board can only remind: Orca's plugin API cannot remove a workspace, so the row opens it and
+  you remove it in Orca.
 - **Search everything**: type in the search box (or press `/`) to see matching cards on every
   board, found by title, description, criteria, checklist, notes, labels, branch or history. Pick
   one to jump to its board and open it. The box still filters the board you are on.
 - **Quick filters**: needs you, CI failing, no PR yet, stuck, blocked, high priority.
 - **Standup**: a short summary of the last day, 3 days or week, ready to paste.
+- **Release notes**: the cards the board finished between two dates, grouped by project with
+  their PR or MR numbers, ready to paste. Only card names, project names and request numbers are
+  used; nothing is fetched.
 - **Stats**: cards finished per week, cycle time, time in each column, how many finished without
   a fix, yours or automatic (first pass), how many human touches a finished card took (replies,
   Fix it, Rebase it, merges, resumes), how many actions ran automatically, Autopilot results and
@@ -327,7 +355,7 @@ The board runs a background worker with your user account's access. It can:
 - keep its boards and history in its own storage.
 
 Its only network use is `gh` and `glab`, with your own sign-in, for request status, comments,
-reviewers and merges. It sends nothing anywhere else.
+reviewers, merges, branch status (dev) and deployment status. It sends nothing anywhere else.
 
 ### Things it does without a click
 
@@ -425,9 +453,9 @@ make test        # or: orca plugin test .
 | `Makefile` | setup, sign-in and development commands |
 | `worker/main.mjs` | the worker: shared state, refresh, timers and events |
 | `worker/handlers/` | what the panel can ask, by feature: `tasks`, `start`, `review`, `drawer`, `announce`, `usage`, `backup` |
-| `worker/*.mjs` | the board's rules, pure and tested (placement, tasks, templates, stats, backups, filters and more), and the `gh`/`glab` side (`cli`, `pr-status`, `mr-status`, `review-status`, `feedback`, `merge`) |
+| `worker/*.mjs` | the board's rules, pure and tested (placement, tasks, templates, stats, backups, filters and more), and the `gh`/`glab` side (`cli`, `pr-status`, `mr-status`, `review-status`, `deploy-status`, `feedback`, `merge`) |
 | `panel/board.html`, `board.css`, `board.js`, `ui.js` | the page: tabs, filters, cards and columns |
-| `panel/dialogs/` | board settings, backup, Start, Fix it, Merge, Standup, Stats |
+| `panel/dialogs/` | board settings, backup, Start, Fix it, Merge, Standup, Release notes, Stats |
 | `panel/views/attention.js` | the Needs attention tab |
 | `panel/*.js` | the card and task drawers, notes, templates, linked sessions, shortcuts and Undo |
 | `test/` | the tests above |

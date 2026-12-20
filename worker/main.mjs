@@ -85,6 +85,7 @@ export default async function activate(orca) {
     lastList: [],
     prCache: new Map(), // workspace id -> { pr, at, okAt }, see nextPrEntry in ./handlers/review.mjs
     devCache: new Map(), // workspace id -> { dev, at }
+    deployCache: new Map(), // workspace id -> { deploy, environment, at }, see worker/deploy-status.mjs
     forcedPr: new Set(),
     // Each workspace's latest finished agent turn: workspace id -> { outcome, at, terminalId }.
     finishes: new Map(),
@@ -153,7 +154,7 @@ export default async function activate(orca) {
     // Dev status already rides on each workspace.
     const { lastSeen, activity, devStatus, ...forPanel } = state
     void refreshUsage()
-    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, prChecked: prChecked(w), prReadAt: ctx.prCache.get(w.id)?.okAt ?? null, usage: ctx.usage.get(w.id) ?? null, silentSince: w.status?.state === 'working' ? ctx.silence.get(w.id)?.since ?? null : null }))
+    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, deploy: ctx.deployCache.get(w.id)?.deploy ?? null, prChecked: prChecked(w), prReadAt: ctx.prCache.get(w.id)?.okAt ?? null, usage: ctx.usage.get(w.id) ?? null, silentSince: w.status?.state === 'working' ? ctx.silence.get(w.id)?.since ?? null : null }))
     void announce(withPr)
     void requestReviewers(withPr)
     void runAutopilot(workspaces, truncated)

@@ -4,6 +4,7 @@ import { canFix, needsFix, needsRebase, openFix, rebaseIt, rebasing } from './di
 import { openStart } from './dialogs/start.js'
 import { openDialog } from './dialogs/board-settings.js'
 import './dialogs/standup.js'
+import './dialogs/release-notes.js'
 import './dialogs/stats.js'
 import { ATTENTION, renderAttention } from './views/attention.js'
 import { belongsTo, columnFor, doneColumn } from '../worker/board-state.mjs'
@@ -268,6 +269,23 @@ import { clearFeatureFilter, featureFilter, openNewFeature, renderFeatureStrip }
     return el('div', `row ${cls}`, text)
   }
 
+  // The card's deploy line. The environment name is the person's own setting: text only.
+  function deployRow(deploy) {
+    if (!deploy) return null
+    const environment = deploy.environment
+    const lines = {
+      deployed: [`deployed to ${environment}`, 'dev on'],
+      pending: [`deploying to ${environment}`, 'dev stale'],
+      failed: [`deploy to ${environment} failed`, 'deploy-failed'],
+      none: [`not deployed to ${environment} yet`, 'dev']
+    }
+    const line = lines[deploy.state]
+    if (!line) return null
+    const row = el('div', `row ${line[1]}`, line[0])
+    if (deploy.at) row.title = new Date(deploy.at).toLocaleString()
+    return row
+  }
+
   // How long a card has sat in its column; middle columns turn amber after a day, red after three.
   const DAY_MS = 86400000
   function inColumn(b, colIndex, since) {
@@ -420,7 +438,8 @@ import { clearFeatureFilter, featureFilter, openNewFeature, renderFeatureStrip }
     acts.append(openButton(ws))
     const prLine = ws.pr ? prRow(ws.pr) : null
     const devLine = devRow(ws.dev)
-    card.append(...[top, meta, row, prLine, devLine, acts].filter(Boolean))
+    const deployLine = deployRow(ws.deploy)
+    card.append(...[top, meta, row, prLine, devLine, deployLine, acts].filter(Boolean))
     // Clicking a card opens its drawer; buttons on the card stop the click before it gets here.
     card.onclick = () => openDrawer(ws)
     card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) openDrawer(ws) }
@@ -559,7 +578,7 @@ import { clearFeatureFilter, featureFilter, openNewFeature, renderFeatureStrip }
   function render() {
     renderTabs()
     const onAttention = boardId === ATTENTION
-    for (const id of ['addTask', 'editBoard', 'standup', 'stats', 'project', 'priority', 'label', 'quick', 'features', 'newFeature']) $(id).hidden = onAttention
+    for (const id of ['addTask', 'editBoard', 'standup', 'releaseNotes', 'stats', 'project', 'priority', 'label', 'quick', 'features', 'newFeature']) $(id).hidden = onAttention
     if (onAttention) return renderAttention()
     const b = board()
     if (!b) return
@@ -765,7 +784,7 @@ import { clearFeatureFilter, featureFilter, openNewFeature, renderFeatureStrip }
   narrow = narrowQuery.matches
   narrowQuery.addEventListener('change', () => { narrow = narrowQuery.matches; const b = board(); if (b) renderColumns(b) })
 
-  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && $('standupDialog').hidden && $('statsDialog').hidden && $('mergeDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
+  const reload = () => { if ($('dialog').hidden && $('startDialog').hidden && $('fixDialog').hidden && $('standupDialog').hidden && $('releaseNotesDialog').hidden && $('statsDialog').hidden && $('mergeDialog').hidden && !isTaskDrawerOpen() && !dragged) load() }
   orca.plugin.on('board.changed', reload)
 
   // In a tab the page is a custom editor for an .orcaboard file. The file only opens the board

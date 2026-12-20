@@ -35,6 +35,7 @@ test('every panel request runs without a missing name or method', async () => {
     ['sessions.list', { workspaceId: 'w1' }],
     ['projects.list', {}],
     ['board.standup', { boardId: 'b', hours: 24 }],
+    ['board.releaseNotes', { boardId: 'b', from: '2026-12-01', to: '2026-12-20' }],
     ['board.stats', { boardId: 'b' }],
     ['backup.info', {}],
     ['backup.days', {}],
@@ -76,6 +77,18 @@ test('every panel request runs without a missing name or method', async () => {
   for (const l of worker.logs) if (/is not defined|is not a function|Cannot read properties/.test(l)) bad.push(`log: ${l}`)
   await worker.deactivate()
   if (bad.length) throw new Error(`Broken by the split:\n${bad.join('\n')}`)
+})
+
+test('release notes refuse a bad date, a reversed range and a range over a year', async () => {
+  const host = mockHost({ storage: { [STORE_KEY]: normalizeState({ boards: [{ id: 'b', name: 'B' }] }) }, results: { 'workspace.list': { workspaces: [], truncated: false } } })
+  const worker = await mountWorker(await import('../worker/main.mjs'), { host })
+  const ask = (from, to) => worker.request('board.releaseNotes', { boardId: 'b', from, to })
+  await assert.rejects(ask('18-12-2026', '2026-12-20'), { code: 'invalid_params', message: 'Dates look like 2026-12-18' })
+  await assert.rejects(ask('2026-02-30', '2026-03-05'), { code: 'invalid_params', message: 'Dates look like 2026-12-18' })
+  await assert.rejects(ask('2026-12-20', '2026-12-19'), { code: 'invalid_params', message: 'The first day must not be after the last day' })
+  await assert.rejects(ask('2025-12-01', '2026-12-31'), { code: 'invalid_params', message: 'Pick at most 366 days' })
+  assert.equal((await ask('2026-01-01', '2026-12-31')).text, 'Release notes: B, 2026-01-01 to 2026-12-31\n\nNothing finished in this period.')
+  await worker.deactivate()
 })
 
 test('Rebase it refuses an unknown agent', async () => {
