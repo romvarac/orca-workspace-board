@@ -6,9 +6,10 @@ import { needsPr } from './review-rules.mjs'
 import { dueStatus } from './card-meta.mjs'
 
 const STUCK_MS = 3 * 86400000
+const DEV_WAIT_MS = 2 * 86400000
 const FIX_LABELS = new Set(['Changes requested', 'Open threads', 'Conflicts'])
 // Most urgent first: an agent blocked on you beats a red build beats a review to act on.
-const ORDER = ['needs-you', 'ci-failing', 'changes', 'due', 'ready-to-merge', 'no-pr', 'stuck', 'autopilot-failed']
+const ORDER = ['needs-you', 'ci-failing', 'changes', 'due', 'ready-to-merge', 'no-pr', 'dev-waiting', 'stuck', 'autopilot-failed']
 
 const isLocal = (ws) => !ws.hostId || ws.hostId === 'local'
 const days = (ms) => Math.floor(ms / 86400000)
@@ -29,7 +30,11 @@ export function attentionItems(data, now = Date.now()) {
     if (!finished && (wsDue?.state === 'overdue' || wsDue?.state === 'today')) reasons.push({ key: 'due', label: wsDue.label, action: 'open' })
     const firstCol = boards[0] ? columnFor(boards[0], ws) : null
     if (needsPr(ws, firstCol)) reasons.push({ key: 'no-pr', label: 'No PR yet', action: 'ask-pr' })
-    for (const board of boards) {
+    // Passed dev but never went on to prod. Same cause as "stuck", so it takes that row's place.
+    const devSince = ws.dev?.state === 'on' ? ws.dev.since : null
+    const devWaiting = devSince && ws.prChecked && pr?.state !== 'OPEN' && pr?.state !== 'MERGED' && now - devSince > DEV_WAIT_MS
+    if (devWaiting) reasons.push({ key: 'dev-waiting', label: `On dev ${days(now - devSince)} days, no prod request`, action: 'ask-pr' })
+    for (const board of devWaiting ? [] : boards) {
       const col = columnFor(board, ws)
       const middle = board.columns.findIndex((c) => c.id === col)
       const since = board.placedAt?.[ws.id]

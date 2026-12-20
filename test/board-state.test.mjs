@@ -661,6 +661,34 @@ test('the attention list gathers what waits on you, most urgent first', () => {
   assert.deepEqual(attentionItems({ boards: state.boards, tasks: [], workspaces: [ws('calm', 'working')] }, NOON), [])
 })
 
+const devAt = (state, since) => ({ branch: 'shop-dev', state, newCommits: 0, since, problem: '', candidates: [] })
+
+test('no PR yet stays quiet while the branch is on dev', () => {
+  const quiet = { ...ws('a', 'done'), branch: 'feat/a', prChecked: true, pr: null, dev: devAt('on', 1) }
+  assert.equal(needsPr(quiet, 'testing'), false)
+  assert.equal(needsPr({ ...quiet, dev: devAt('stale', 1) }, 'testing'), false)
+  assert.equal(needsPr({ ...quiet, dev: null }, 'in-review'), true)
+})
+
+test('work on dev for two days with no prod request needs attention, once', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  state.boards[0].place.a = 'testing'
+  state.boards[0].placedAt.a = NOON - 5 * 86400000
+  const wsA = { ...ws('a', 'done'), hostId: 'local', branch: 'feat/a', prChecked: true, pr: null, dev: devAt('on', NOON - 3 * 86400000) }
+  const items = attentionItems({ ...state, workspaces: [wsA] }, NOON)
+  assert.deepEqual(items[0].reasons.map((r) => `${r.key}:${r.action}`), ['dev-waiting:ask-pr'])
+  assert.equal(items[0].reasons[0].label, 'On dev 3 days, no prod request')
+})
+
+test('work on dev with an open prod request, or there under two days, is not flagged', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  state.boards[0].place.a = 'testing'
+  const open = { kind: 'PR', number: 1, state: 'OPEN', label: 'Open', checks: 'none' }
+  const base = { ...ws('a', 'done'), hostId: 'local', branch: 'feat/a', prChecked: true }
+  assert.deepEqual(attentionItems({ ...state, workspaces: [{ ...base, pr: open, dev: devAt('on', NOON - 3 * 86400000) }] }, NOON), [])
+  assert.deepEqual(attentionItems({ ...state, workspaces: [{ ...base, pr: null, dev: devAt('on', NOON - 86400000) }] }, NOON), [])
+})
+
 import { cleanBlockedBy, handOverBlocker, openBlockers, wouldCycle } from '../worker/dependencies.mjs'
 
 test('a task is blocked until its blockers are done, merged or gone', () => {

@@ -170,7 +170,7 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .why { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: #2a2a30; color: #c9c9d1; }
 .why.needs-you, .why.ci-failing, .why.changes { background: #ff8a8a; color: #2a0505; }
 .why.ready-to-merge { background: #4ade9b; color: #022014; }
-.why.no-pr, .why.stuck, .why.autopilot-failed { background: #f5b83d; color: #1a1200; }
+.why.no-pr, .why.dev-waiting, .why.stuck, .why.autopilot-failed { background: #f5b83d; color: #1a1200; }
 
 .tag.blocked { color: #ff8a8a; border-color: #ff8a8a66; }
 

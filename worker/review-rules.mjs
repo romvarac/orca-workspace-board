@@ -8,16 +8,18 @@ const USERNAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}(\/[A-Za-z0-9._-]{1,100})?$/
 export const MAX_REVIEWERS = 10
 
 export const ASK_FOR_PR_TEXT =
-  'Please push this branch and open a pull request (merge request on GitLab) for it, with a clear title and a description of what changed and how it was tested.'
+  'Please push this branch and open a pull request (merge request on GitLab) for it into the default branch, with a clear title and a description of what changed and how it was tested.'
 
 /**
  * Whether a workspace card should say "No PR yet": its request status was checked (`prChecked`)
  * and found none, it is not on a default branch, and its agent finished or the card sits in
- * In review.
+ * In review. Not while the branch is on dev: it has no prod request yet by design.
  */
 export function needsPr(ws, column) {
   if (!ws?.prChecked || ws.pr) return false
   if (!ws.branch || DEFAULT_BRANCHES.has(ws.branch.toLowerCase())) return false
+  // Being tested on dev comes before the request into prod, so there is nothing to nag about yet.
+  if (ws.dev?.state === 'on' || ws.dev?.state === 'stale') return false
   return ws.status?.state === 'done' || column === 'in-review'
 }
 

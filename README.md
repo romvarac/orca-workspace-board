@@ -128,7 +128,7 @@ Some teams merge a feature into a dev branch to test it, and into the default br
 The board follows both.
 
 - **Prod is the default branch.** A card follows only the request into the default branch, so
-  "No PR yet" means none into it. A pull request from a fork is never taken as the card's request.
+  "No PR yet" means none into it, and it stays quiet while the branch is on dev. A pull request from a fork is never taken as the card's request.
 - **Tell it which branch is dev.** In **Settings → Plugins → Workspace Board**, set `devBranch`:
   empty (the default) turns dev tracking off, `auto` uses the one remote branch whose name ends in
   `dev` and has no `/` (such as `shop-dev`), and any other value is that exact branch name.
@@ -155,7 +155,8 @@ The board follows both.
 ### Staying on top
 
 - **Needs attention**: the first tab lists everything waiting on you, across all boards, with
-  the action for each.
+  the action for each. A branch that has sat on dev for two days with no request into prod shows
+  as "On dev N days, no prod request".
 - **Search everything**: type in the search box (or press `/`) to see matching cards on every
   board, found by title, description, criteria, checklist, notes, labels, branch or history. Pick
   one to jump to its board and open it. The box still filters the board you are on.
