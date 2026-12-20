@@ -22,6 +22,7 @@ const TITLE_MAX = 200
 /** Agents Start and Autopilot may launch: Orca's names for them. */
 export const START_AGENTS = ['claude', 'codex', 'cursor', 'opencode', 'copilot', 'amp', 'goose']
 export const AUTOPILOT_CAP_MAX = 20
+export const LOOP_CAP_MAX = 50
 
 export const FACTORY_COLUMNS = [
   { id: 'todo', name: 'Todo' },
@@ -110,6 +111,13 @@ export function makeBoard(input, existing) {
     defaultOpen: input?.defaultOpen === true,
     autopilot: input?.autopilot === true,
     autopilotCap: Number.isInteger(input?.autopilotCap) ? Math.min(Math.max(input.autopilotCap, 1), AUTOPILOT_CAP_MAX) : 5,
+    // The factory loop: each automatic action is opt-in per board. See worker/loop.mjs.
+    loop: { askPr: input?.loop?.askPr === true, fixCi: input?.loop?.fixCi === true, rebase: input?.loop?.rebase === true },
+    loopCap: Number.isInteger(input?.loopCap) ? Math.min(Math.max(input.loopCap, 1), LOOP_CAP_MAX) : 10,
+    // A card at or over this many tokens gets no automatic action; 0 means no budget.
+    cardTokenBudget: Number.isInteger(input?.cardTokenBudget) && input.cardTokenBudget > 0 ? input.cardTokenBudget : 0,
+    // The master switch: while on, nothing automatic runs on this board, and the settings are kept.
+    automationPaused: input?.automationPaused === true,
     // Asked to review each new pull or merge request of this board's workspaces.
     reviewers: cleanReviewers(input?.reviewers),
     reviewersAsked: existing?.reviewersAsked ?? {},
@@ -125,6 +133,12 @@ export function makeBoard(input, existing) {
     startAt: existing?.startAt ?? {},
     mergedSeen: existing?.mergedSeen ?? {},
     devSeen: existing?.devSeen ?? {},
+    loopSeen: existing?.loopSeen ?? {},
+    loopTries: existing?.loopTries ?? {},
+    loopDay: existing?.loopDay ?? input?.loopDay ?? '',
+    loopCount: existing?.loopCount ?? input?.loopCount ?? 0,
+    // Terminals the board started for stations, per workspace: "ask for a PR" never goes to them.
+    stationTerminals: existing?.stationTerminals ?? {},
     placedAt: existing?.placedAt ?? {},
     pinned: existing?.pinned ?? []
   }
@@ -140,6 +154,11 @@ export function normalizeState(raw) {
     startAt: b.startAt && typeof b.startAt === 'object' ? b.startAt : {},
     mergedSeen: b.mergedSeen && typeof b.mergedSeen === 'object' ? b.mergedSeen : {},
     devSeen: b.devSeen && typeof b.devSeen === 'object' ? b.devSeen : {},
+    loopSeen: b.loopSeen && typeof b.loopSeen === 'object' ? b.loopSeen : {},
+    loopTries: b.loopTries && typeof b.loopTries === 'object' ? b.loopTries : {},
+    loopDay: typeof b.loopDay === 'string' ? b.loopDay : '',
+    loopCount: Number.isInteger(b.loopCount) && b.loopCount >= 0 ? b.loopCount : 0,
+    stationTerminals: b.stationTerminals && typeof b.stationTerminals === 'object' ? b.stationTerminals : {},
     placedAt: b.placedAt && typeof b.placedAt === 'object' ? b.placedAt : {},
     reviewersAsked: b.reviewersAsked && typeof b.reviewersAsked === 'object' ? b.reviewersAsked : {},
     pinned: Array.isArray(b.pinned) ? b.pinned.filter((x) => typeof x === 'string') : []
@@ -418,7 +437,7 @@ export function pruneGone(state, workspaces) {
   const keep = new Set([...workspaces.map((w) => w.id), ...Object.keys(state.lastSeen ?? {})])
   let changed = false
   for (const board of state.boards) {
-    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.devSeen, board.placedAt, board.reviewersAsked]) {
+    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.devSeen, board.loopSeen, board.loopTries, board.stationTerminals, board.placedAt, board.reviewersAsked]) {
       for (const id of Object.keys(map)) {
         if (!keep.has(id)) {
           delete map[id]
