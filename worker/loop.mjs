@@ -8,7 +8,7 @@ import { localDay } from './autopilot.mjs'
 /** Automatic CI fixes, and automatic rebases, per request (PR or MR number). */
 export const LOOP_FIX_MAX = 2
 
-const BUSY = new Set(['working', 'blocked', 'waiting'])
+const BUSY = new Set(['working', 'blocked', 'waiting', 'permission'])
 const CONFLICT_LABELS = new Set(['Conflicts', 'Needs rebase'])
 
 const startsToday = (board, now) => (board.loopDay === localDay(now) ? board.loopCount : 0)
@@ -44,45 +44,46 @@ function resetMemory(board, ws) {
   }
 }
 
-function dueKind(board, ws, finish, column) {
+/** What is due for one kind on its owning board, or null. */
+function dueFor(kind, board, ws, finish, column) {
   const open = ws.pr?.state === 'OPEN'
   const seen = board.loopSeen[ws.id] ?? {}
-  const pick = (kind, key) => (seen[kind] === key ? null : { kind, key })
-  if (board.loop.askPr && needsPr(ws, column) && finish?.outcome === 'success' && finish.terminalId &&
-      !(board.stationTerminals[ws.id] ?? []).includes(finish.terminalId)) {
-    const due = pick('ask-pr', String(finish.at))
-    if (due) return { ...due, terminalId: finish.terminalId }
+  const found = (key, extra) => (seen[kind] === key ? null : { kind, key, pr: null, terminalId: finish?.terminalId ?? null, ...extra })
+  if (kind === 'ask-pr') {
+    const station = (board.stationTerminals[ws.id] ?? []).includes(finish?.terminalId)
+    if (!needsPr(ws, column) || finish?.outcome !== 'success' || !finish.terminalId || station) return null
+    return found(String(finish.at))
   }
-  if (board.loop.fixCi && open && ws.pr.checks === 'failing' && triesFor(board, ws, 'fix-ci') < LOOP_FIX_MAX) {
-    const due = pick('fix-ci', String(ws.pr.number))
-    if (due) return { ...due, terminalId: finish?.terminalId ?? null }
-  }
-  if (board.loop.rebase && open && CONFLICT_LABELS.has(ws.pr.label) && triesFor(board, ws, 'rebase') < LOOP_FIX_MAX) {
-    const due = pick('rebase', String(ws.pr.number))
-    if (due) return { ...due, terminalId: finish?.terminalId ?? null }
-  }
-  return null
+  if (!open || triesFor(board, ws, kind) >= LOOP_FIX_MAX) return null
+  if (kind === 'fix-ci' && ws.pr.checks !== 'failing') return null
+  if (kind === 'rebase' && !CONFLICT_LABELS.has(ws.pr.label)) return null
+  return found(String(ws.pr.number), { pr: ws.pr.number })
 }
+
+const LOOP_SETTING = { 'ask-pr': 'askPr', 'fix-ci': 'fixCi', rebase: 'rebase' }
 
 /**
  * What the loop should do now: at most one action per workspace, and no more per board than its
  * daily cap leaves. `workspaces` are panel-shaped, `finishes` maps workspace id to the main
- * agent's last finished turn. Like the `apply*` rules it also updates board memory (the reset
- * rule: seen keys and tries of finished episodes), so call it inside `withState`.
+ * agent's last finished turn. Each kind belongs to the first board that holds the workspace and
+ * has it on; if that board is paused, capped or has nothing due, the kind does not run, so other
+ * boards cannot repeat or bypass it. Like the `apply*` rules it also updates board memory (the
+ * reset rule: seen keys and tries of finished episodes), so call it inside `withState`.
  */
 export function loopActions(state, workspaces, finishes, now) {
   const actions = []
   const used = new Map(state.boards.map((b) => [b.id, startsToday(b, now)]))
   for (const ws of workspaces) {
-    for (const board of state.boards) {
-      if (!belongsTo(board, ws)) continue
-      resetMemory(board, ws)
-      if (board.automationPaused || BUSY.has(ws.status?.state) || overBudget(board, ws)) continue
+    const holders = state.boards.filter((b) => belongsTo(b, ws))
+    for (const board of holders) resetMemory(board, ws)
+    for (const kind of Object.keys(LOOP_SETTING)) {
+      const board = holders.find((b) => b.loop[LOOP_SETTING[kind]])
+      if (!board || board.automationPaused || BUSY.has(ws.status?.state) || overBudget(board, ws)) continue
       if (used.get(board.id) >= board.loopCap) continue
-      const due = dueKind(board, ws, finishes.get(ws.id), columnFor(board, ws))
+      const due = dueFor(kind, board, ws, finishes.get(ws.id), columnFor(board, ws))
       if (!due) continue
       used.set(board.id, used.get(board.id) + 1)
-      actions.push({ kind: due.kind, workspaceId: ws.id, boardId: board.id, key: due.key, terminalId: due.terminalId })
+      actions.push({ ...due, workspaceId: ws.id, boardId: board.id })
       break
     }
   }
@@ -95,8 +96,8 @@ export function markDone(state, action, now) {
   if (!board) return
   const id = action.workspaceId
   board.loopSeen[id] = { ...board.loopSeen[id], [action.kind]: action.key }
-  if (action.kind !== 'ask-pr') {
-    const pr = Number(action.key)
+  if (action.pr != null) {
+    const pr = action.pr
     const prior = board.loopTries[id]?.[action.kind]
     board.loopTries[id] = { ...board.loopTries[id], [action.kind]: { pr, count: prior?.pr === pr ? prior.count + 1 : 1 } }
   }

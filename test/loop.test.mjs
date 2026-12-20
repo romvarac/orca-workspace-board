@@ -45,7 +45,7 @@ test('conflicts are rebased; a new request starts the count again', () => {
 })
 test('the daily cap and the token budget stop the loop', () => {
   const s = st({ fixCi: true }); s.boards[0].loopCap = 1
-  markDone(s, { kind: 'fix-ci', workspaceId: 'z', boardId: s.boards[0].id, key: 'x' }, 100)
+  markDone(s, { kind: 'fix-ci', workspaceId: 'z', boardId: s.boards[0].id, key: 'x', pr: null }, 100)
   assert.deepEqual(loopActions(s, [wsDone({ pr: red() })], new Map(), 100), [])
   const t = st({ fixCi: true }); t.boards[0].cardTokenBudget = 1000
   assert.deepEqual(loopActions(t, [wsDone({ pr: red(), usage: { tokens: 1000 } })], new Map(), 100), [])
@@ -72,4 +72,19 @@ test('pruneGone forgets loop memory of a removed workspace', () => {
   assert.deepEqual(s.boards[0].loopTries, {})
   assert.deepEqual(s.boards[0].loopSeen, {})
   assert.equal(LOOP_FIX_MAX, 2)
+})
+test('a workspace on two boards gets one fix, from the first board that has the kind on', () => {
+  const s = { boards: [board({ fixCi: true }), board({ fixCi: true })], tasks: [] }
+  const [a] = loopActions(s, [wsDone({ pr: red() })], new Map(), 100)
+  assert.equal(a.boardId, s.boards[0].id)
+  markDone(s, a, 100)
+  assert.deepEqual(loopActions(s, [wsDone({ pr: red() })], new Map(), 200), [])
+})
+test('a pause on the owning board is not bypassed through another board', () => {
+  const s = { boards: [board({ fixCi: true }), board({ fixCi: true })], tasks: [] }
+  s.boards[0].automationPaused = true
+  assert.deepEqual(loopActions(s, [wsDone({ pr: red() })], new Map(), 100), [])
+})
+test('nothing runs while an agent waits at a permission prompt', () => {
+  assert.deepEqual(loopActions(st({ fixCi: true }), [wsDone({ pr: red(), status: { state: 'permission' } })], new Map(), 100), [])
 })
