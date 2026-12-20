@@ -132,7 +132,8 @@ export default async function activate(orca) {
     ctx.lastList = workspaces
     void pollPrs()
     // History is fetched per card by the drawer; the whole log could pass the 1 MiB answer cap.
-    const { lastSeen, activity, ...forPanel } = state
+    // Dev status already rides on each workspace.
+    const { lastSeen, activity, devStatus, ...forPanel } = state
     void refreshUsage()
     const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, prChecked: prChecked(w), usage: ctx.usage.get(w.id) ?? null }))
     void announce(withPr)

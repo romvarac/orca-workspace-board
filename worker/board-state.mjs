@@ -46,7 +46,8 @@ export function defaultState() {
     activity: {},
     sessionLinks: {},
     templates: [],
-    cardMeta: {}
+    cardMeta: {},
+    devStatus: {}
   }
 }
 
@@ -185,7 +186,15 @@ export function normalizeState(raw) {
       if (w && typeof w === 'object') lastSeen[id] = { name: String(w.name ?? ''), project: w.project ?? null, branch: w.branch ?? null, at: Number(w.at) || 0 }
     }
   }
-  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates), cardMeta: cleanCardMeta(raw.cardMeta) }
+  // Dev status per workspace, kept so `since` (and with it the Testing move and the attention
+  // row) survives a restart.
+  const devStatus = {}
+  if (raw.devStatus && typeof raw.devStatus === 'object') {
+    for (const [id, dev] of Object.entries(raw.devStatus)) {
+      if (dev && typeof dev === 'object' && !Array.isArray(dev)) devStatus[id] = dev
+    }
+  }
+  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates), cardMeta: cleanCardMeta(raw.cardMeta), devStatus }
 }
 
 export const MAX_SESSION_LINKS = 500
@@ -420,6 +429,12 @@ export function pruneGone(state, workspaces) {
     const pinned = board.pinned.filter((id) => keep.has(id))
     if (pinned.length !== board.pinned.length) {
       board.pinned = pinned
+      changed = true
+    }
+  }
+  for (const id of Object.keys(state.devStatus ?? {})) {
+    if (!keep.has(id)) {
+      delete state.devStatus[id]
       changed = true
     }
   }

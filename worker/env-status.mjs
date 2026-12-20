@@ -48,16 +48,29 @@ export function toCheck(own, notInDev) {
   return { pushed: true, hasOwnCommits: own.length > 0, onDev: own.length > 0 && newCommits === 0, newCommits }
 }
 
+/**
+ * The dev status after one read. `since` is when the current state began; for `on` it is the
+ * arrival on dev, which `applyOnDev` and the attention row key on. A state that holds on the same
+ * branch keeps its `since`, so a repeated read is not a change. `stale` keeps the arrival it came
+ * from, and `stale` back to `on` is a new arrival.
+ */
 export function nextDev(prev, branch, check, now) {
-  const base = { branch, newCommits: null, since: now, problem: '', candidates: [] }
-  if (!check.pushed) return { ...base, state: 'unpushed' }
-  if (!check.hasOwnCommits) return { ...base, state: 'off' }
   const before = prev && prev.branch === branch ? prev : null
-  if (check.onDev) return { ...base, state: 'on', newCommits: 0, since: before?.state === 'on' ? before.since : now }
+  const base = { branch, newCommits: null, since: now, problem: '', candidates: [] }
+  const keep = (state) => (before?.state === state ? before.since : now)
+  if (!check.pushed) return { ...base, state: 'unpushed', since: keep('unpushed') }
+  if (!check.hasOwnCommits) return { ...base, state: 'off', since: keep('off') }
+  if (check.onDev) return { ...base, state: 'on', newCommits: 0, since: keep('on') }
   if (before && (before.state === 'on' || before.state === 'stale')) {
     return { ...base, state: 'stale', newCommits: check.newCommits, since: before.since }
   }
-  return { ...base, state: 'off' }
+  return { ...base, state: 'off', since: keep('off') }
+}
+
+/** No dev branch to compare with (`auto` found several or none). Keeps `since` like `nextDev`. */
+export function unknownDev(prev, resolved, now) {
+  const since = prev?.state === 'unknown' ? prev.since : now
+  return { branch: null, state: 'unknown', newCommits: null, since, problem: resolved.problem, candidates: resolved.candidates }
 }
 
 /** SHAs as `gh --jq` prints them, one per line. Anything else is an error body, not a list. */
@@ -73,8 +86,10 @@ const isNotFound = (error) => /\b404\b/.test(error.stderr ?? '')
 async function listBranches(ws, provider, tool, path) {
   const cached = branchLists.get(ws.project)
   if (cached && Date.now() - cached.at < DEV_BRANCH_TTL_MS) return cached.names
+  // GitLab's search takes ^ and $ anchors: `dev$` keeps branches that merely contain "dev" from
+  // pushing the real one off the single page.
   const names = provider === 'gitlab'
-    ? JSON.parse(await run(path, ['api', 'projects/:id/repository/branches?search=dev&per_page=100'], ws.path)).map((b) => b.name)
+    ? JSON.parse(await run(path, ['api', 'projects/:id/repository/branches?search=dev$&per_page=100'], ws.path)).map((b) => b.name)
     : (await run(path, ['api', '--paginate', 'repos/{owner}/{repo}/branches?per_page=100', '--jq', '.[].name'], ws.path)).split('\n').filter(Boolean)
   branchLists.set(ws.project, { at: Date.now(), names })
   return names
@@ -132,11 +147,11 @@ export async function readDev(ws, provider, setting, prev) {
   try {
     const resolved = resolveDevBranch(setting, setting === 'auto' ? await listBranches(ws, provider, tool, path) : [], ws.branch)
     if (!resolved.branch) {
-      return { branch: null, state: 'unknown', newCommits: null, since: Date.now(), problem: resolved.problem, candidates: resolved.candidates }
+      return unknownDev(prev, resolved, Date.now())
     }
     const defaultBranch = await readDefaultBranch(ws, provider)
-    for (const name of [resolved.branch, ws.branch, defaultBranch]) {
-      if (!isSafeBranch(name)) throw new Error('Unsafe dev branch name')
+    for (const [which, name] of [['dev', resolved.branch], ['workspace', ws.branch], ['default', defaultBranch]]) {
+      if (!isSafeBranch(name)) throw new Error(`Unsafe branch name: ${which} (${String(name).slice(0, 80)})`)
     }
     const check = await (provider === 'gitlab' ? checkGitlab : checkGithub)(ws, path, defaultBranch, resolved.branch)
     return nextDev(prev, resolved.branch, check, Date.now())

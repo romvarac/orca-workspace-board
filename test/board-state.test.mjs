@@ -1091,3 +1091,21 @@ test('dev status is read only for cards between Todo and Done on a board with th
   state.boards[0].place.a = 'testing'
   assert.equal(wantsDev(state, ws('a', 'done')), true)
 })
+
+test('a damaged devStatus is repaired to a map of objects', () => {
+  const board = { id: 'b', name: 'B' }
+  assert.deepEqual(normalizeState({ boards: [board] }).devStatus, {})
+  assert.deepEqual(normalizeState({ boards: [board], devStatus: 'x' }).devStatus, {})
+  assert.deepEqual(normalizeState({ boards: [board], devStatus: [1] }).devStatus, {})
+  const dev = { branch: 'shop-dev', state: 'on', newCommits: 0, since: 100, problem: '', candidates: [] }
+  assert.deepEqual(normalizeState({ boards: [board], devStatus: { a: dev, b: null, c: 'on', d: [] } }).devStatus, { a: dev })
+  assert.deepEqual(normalizeState(null).devStatus, {})
+})
+
+test('pruneGone forgets the dev status of a gone workspace', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B' }] })
+  const dev = { branch: 'shop-dev', state: 'on', newCommits: 0, since: 100, problem: '', candidates: [] }
+  state.devStatus = { kept: dev, gone: dev }
+  assert.equal(pruneGone(state, [ws('kept', 'idle')]), true)
+  assert.deepEqual(state.devStatus, { kept: dev })
+})

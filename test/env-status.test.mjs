@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { GITHUB_COMMIT_CAP, GITLAB_COMMIT_CAP, isCutShort, isSafeBranch, nextDev, parseShas, resolveDevBranch, toCheck } from '../worker/env-status.mjs'
+import { GITHUB_COMMIT_CAP, GITLAB_COMMIT_CAP, isCutShort, isSafeBranch, nextDev, parseShas, resolveDevBranch, toCheck, unknownDev } from '../worker/env-status.mjs'
 
 const check = (over) => ({ pushed: true, hasOwnCommits: true, onDev: true, newCommits: 0, ...over })
 
@@ -46,6 +46,26 @@ test('new commits after dev show as stale, and a second merge to dev is a new ar
 })
 test('a branch never on dev is off', () => {
   assert.equal(nextDev(null, 'shop-dev', check({ onDev: false, newCommits: 5 }), 100).state, 'off')
+})
+test('a state that does not change keeps its since, so a repeated read is not a change', () => {
+  for (const [state, given] of [['off', check({ hasOwnCommits: false })], ['unpushed', check({ pushed: false })]]) {
+    const first = nextDev(null, 'shop-dev', given, 100)
+    const second = nextDev(first, 'shop-dev', given, 200)
+    assert.equal(JSON.stringify(second), JSON.stringify(first))
+    assert.deepEqual(second, { branch: 'shop-dev', newCommits: null, since: 100, problem: '', candidates: [], state })
+  }
+})
+test('an unknown dev branch keeps its since while it stays unknown', () => {
+  const resolved = { branch: null, problem: 'several', candidates: ['a-dev', 'b-dev'] }
+  const first = unknownDev(null, resolved, 100)
+  const second = unknownDev(first, resolved, 200)
+  assert.equal(JSON.stringify(second), JSON.stringify(first))
+  assert.deepEqual(second, { branch: null, state: 'unknown', newCommits: null, since: 100, problem: 'several', candidates: ['a-dev', 'b-dev'] })
+})
+test('a change of state starts a new since', () => {
+  const off = nextDev(null, 'shop-dev', check({ hasOwnCommits: false }), 100)
+  assert.equal(nextDev(off, 'shop-dev', check({ pushed: false }), 200).since, 200)
+  assert.equal(nextDev(off, 'other-dev', check({ hasOwnCommits: false }), 200).since, 200)
 })
 const A = 'a'.repeat(40), B = 'b'.repeat(40), M = 'c'.repeat(40)
 test('SHAs are read from gh --jq output', () => {

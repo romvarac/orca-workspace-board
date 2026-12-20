@@ -60,11 +60,11 @@ export function installReview(ctx) {
 
   // Reads whether the workspace's branch is in the dev branch, for cards that need it. A failure
   // is logged and the previous answer kept, so it never breaks request polling. Returns whether
-  // the stored dev status changed.
+  // the stored dev status changed. An empty setting (dev tracking off) clears the entry.
   async function refreshDev(ws, tool, setting, state) {
-    if (!wantsDev(state, ws)) return devCache.delete(ws.id)
+    if (!wantsDev(state, ws) || !setting) return devCache.delete(ws.id)
     const provider = DEV_PROVIDERS[tool]
-    if (!setting || !provider) return false
+    if (!provider) return false
     try {
       const dev = await readDev(ws, provider, setting, devCache.get(ws.id)?.dev ?? null)
       const before = JSON.stringify(devCache.get(ws.id)?.dev ?? null)
@@ -88,8 +88,21 @@ export function installReview(ctx) {
         .filter((w) => forcedPr.has(w.id) || now - (prCache.get(w.id)?.at ?? 0) > PR_POLL_MS)
         .slice(0, PR_MAX_PER_ROUND)
       if (!due.length) return
-      const devSetting = String((await orca.settings.get('devBranch')) ?? '').trim()
-      const devState = normalizeState(await orca.storage.get(STORE_KEY))
+      // Null skips dev status for this round (entries are kept), so a failed read never stops the
+      // request round.
+      let dev = null
+      try {
+        dev = {
+          setting: String((await orca.settings.get('devBranch')) ?? '').trim(),
+          state: normalizeState(await orca.storage.get(STORE_KEY))
+        }
+      } catch (error) {
+        orca.log(`dev status failed: ${error?.message ?? error}`)
+      }
+      // After a restart the cache is empty: take the stored status, so `since` carries over.
+      if (dev && !devCache.size) {
+        for (const [id, value] of Object.entries(dev.state.devStatus)) devCache.set(id, { dev: value, at: 0 })
+      }
       let changed = false
       // A tool found missing is skipped for the rest of this round only, so installing it later
       // takes effect on the next round without restarting the plugin.
@@ -107,7 +120,7 @@ export function installReview(ctx) {
             if (JSON.stringify(pr) !== before) changed = true
             const tool = knownTool(ws)
             if (tool) tools[tool] = 'ok'
-            if (await refreshDev(ws, tool, devSetting, devState)) changed = true
+            if (dev && await refreshDev(ws, tool, dev.setting, dev.state)) changed = true
           } catch (error) {
             prCache.set(ws.id, { pr: prCache.get(ws.id)?.pr ?? null, at: Date.now() })
             if (error.tool) {
@@ -121,11 +134,15 @@ export function installReview(ctx) {
       await Promise.all(workers)
       const live = new Set(ctx.lastList.map((w) => w.id))
       for (const id of prCache.keys()) if (!live.has(id)) prCache.delete(id)
-      for (const id of devCache.keys()) if (!live.has(id)) devCache.delete(id)
+      for (const id of devCache.keys()) {
+        if (!live.has(id) && devCache.delete(id)) changed = true
+      }
       if (changed) {
         const prs = new Map([...prCache].map(([id, entry]) => [id, entry.pr]))
         const devs = new Map([...devCache].map(([id, entry]) => [id, entry.dev]))
         await withState((s) => {
+          // Without this round's dev reads the cache may never have been loaded: keep what is stored.
+          if (dev) s.devStatus = Object.fromEntries(devs)
           const merged = applyMerged(s, ctx.lastList, prs)
           return applyOnDev(s, ctx.lastList, devs) || merged
         })
