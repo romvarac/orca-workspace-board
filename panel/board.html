@@ -94,6 +94,8 @@
     <label for="fReviewers">Ask these people to review each new pull or merge request (usernames, comma-separated)</label>
     <input id="fReviewers" placeholder="ana, bo, my-org/backend" maxlength="400">
     <label class="check"><input id="fMerged" type="checkbox" checked> Move a card to Done when its pull request (GitHub) or merge request (GitLab) is merged</label>
+    <label class="check"><input id="fDev" type="checkbox" checked> Move a card to Testing when its branch is in the dev branch</label>
+    <p id="fDevHint" class="muted" hidden>This board has no Testing column, so cards will not move.</p>
     <label for="fArchive">Hide Done cards after this many days behind "Show archived" (0 = never)</label>
     <input id="fArchive" type="number" min="0" max="365" value="14">
     <label for="fTaskTemplate">New tasks start from this template (quick add <code>tpl:none</code> skips it)</label>

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DONE_KEEP_MS, applyAgentStarts, applyMerged, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
+import { DONE_KEEP_MS, applyAgentStarts, applyMerged, applyAutoReview, applyOnDev, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, wantsDev, workspaceNameFor } from '../worker/board-state.mjs'
 import { canCheck, pickProdPr, summarizeChecks, toPr } from '../worker/pr-status.mjs'
 import { pickProdMr, pipelineChecks, toMr } from '../worker/mr-status.mjs'
 import { hostFromRemote, providerForRemote } from '../worker/review-status.mjs'
@@ -1016,4 +1016,50 @@ test('prod PR never takes a fork PR with the same branch name', () => {
   const list = [{ number: 14, baseRefName: 'main', isCrossRepository: true }, { number: 10, baseRefName: 'main', isCrossRepository: false }]
   assert.equal(pickProdPr(list, 'main').number, 10)
   assert.equal(pickProdPr([list[0]], 'main'), null)
+})
+
+const onDev = (since) => new Map([['a', { branch: 'shop-dev', state: 'on', newCommits: 0, since, problem: '', candidates: [] }]])
+const oneBoard = (input = {}) => ({ boards: [makeBoard({ name: 'B', source: { kind: 'all' }, ...input })], tasks: [] })
+
+test('a card in review moves to Testing once its branch is on dev', () => {
+  const state = oneBoard()
+  state.boards[0].place.a = 'in-review'
+  assert.equal(applyOnDev(state, [ws('a', 'done')], onDev(100)), true)
+  assert.equal(state.boards[0].place.a, 'testing')
+})
+
+test('an unplaced card with a working agent moves to Testing when on dev', () => {
+  const state = oneBoard()
+  applyOnDev(state, [ws('a', 'working')], onDev(100))
+  assert.equal(state.boards[0].place.a, 'testing')
+})
+
+test('a card moved back from Testing stays until the branch arrives on dev again', () => {
+  const state = oneBoard()
+  const board = state.boards[0]
+  board.place.a = 'in-review'
+  applyOnDev(state, [ws('a', 'done')], onDev(100))
+  board.place.a = 'in-review'
+  applyOnDev(state, [ws('a', 'done')], onDev(100))
+  assert.equal(board.place.a, 'in-review')
+  applyOnDev(state, [ws('a', 'done')], onDev(300))
+  assert.equal(board.place.a, 'testing')
+})
+
+test('being on dev leaves Todo and Done cards, and boards with the rule off, alone', () => {
+  const state = { boards: [makeBoard({ name: 'B', source: { kind: 'all' } }), makeBoard({ name: 'C', source: { kind: 'all' }, autoDev: false })], tasks: [] }
+  state.boards[0].place.a = 'done'
+  state.boards[1].place.a = 'in-review'
+  applyOnDev(state, [ws('a', 'done')], onDev(100))
+  assert.equal(state.boards[0].place.a, 'done')
+  assert.equal(state.boards[1].place.a, 'in-review')
+})
+
+test('dev status is read only for cards between Todo and Done on a board with the rule on', () => {
+  const state = { boards: [makeBoard({ name: 'B', source: { kind: 'all' } }), makeBoard({ name: 'C', source: { kind: 'all' }, autoDev: false })], tasks: [] }
+  state.boards[1].place.a = 'in-review'
+  state.boards[0].place.a = 'done'
+  assert.equal(wantsDev(state, ws('a', 'done')), false)
+  state.boards[0].place.a = 'testing'
+  assert.equal(wantsDev(state, ws('a', 'done')), true)
 })

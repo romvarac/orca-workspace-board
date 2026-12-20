@@ -79,6 +79,7 @@ export default async function activate(orca) {
     listWorkspaces,
     lastList: [],
     prCache: new Map(), // workspace id -> { pr, at }
+    devCache: new Map(), // workspace id -> { dev, at }
     forcedPr: new Set(),
     // Each tool's state as the board shows it: unknown, ok, missing or auth (signed out).
     tools: { gh: 'unknown', glab: 'unknown' },
@@ -133,7 +134,7 @@ export default async function activate(orca) {
     // History is fetched per card by the drawer; the whole log could pass the 1 MiB answer cap.
     const { lastSeen, activity, ...forPanel } = state
     void refreshUsage()
-    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, prChecked: prChecked(w), usage: ctx.usage.get(w.id) ?? null }))
+    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, prChecked: prChecked(w), usage: ctx.usage.get(w.id) ?? null }))
     void announce(withPr)
     void requestReviewers(withPr)
     void runAutopilot(workspaces, truncated)

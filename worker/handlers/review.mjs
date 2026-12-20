@@ -1,18 +1,20 @@
 // Part of the board's worker; see ../main.mjs for how the parts are wired together.
 // Pull and merge requests: polling their status, asking reviewers, Fix it, and Merge.
-import { applyMerged, belongsTo, moveCard, normalizeState, STORE_KEY } from '../board-state.mjs'
+import { applyMerged, applyOnDev, belongsTo, moveCard, normalizeState, STORE_KEY, wantsDev } from '../board-state.mjs'
 import { canCheck, knownTool, providerOf, readReview } from '../review-status.mjs'
 import { defaultPicks, readFeedback } from '../feedback.mjs'
 import { addEntry } from '../activity.mjs'
 import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from '../merge.mjs'
+import { readDev } from '../env-status.mjs'
 import { reviewerCommand, reviewerPlan } from '../review-rules.mjs'
 
 const PR_POLL_MS = 3 * 60 * 1000
 const PR_CONCURRENCY = 3
 const PR_MAX_PER_ROUND = 60
+const DEV_PROVIDERS = { gh: 'github', glab: 'gitlab' }
 
 export function installReview(ctx) {
-  const { orca, withState, prCache, forcedPr, tools, START_AGENTS } = ctx
+  const { orca, withState, prCache, devCache, forcedPr, tools, START_AGENTS } = ctx
 
   // Asks each board's reviewers to review new requests, once per request. Marked as asked before
   // the command runs, so a failure is reported in the card's history rather than retried forever.
@@ -56,6 +58,24 @@ export function installReview(ctx) {
     return prCache.has(ws.id) && !!tool && tools[tool] === 'ok'
   }
 
+  // Reads whether the workspace's branch is in the dev branch, for cards that need it. A failure
+  // is logged and the previous answer kept, so it never breaks request polling. Returns whether
+  // the stored dev status changed.
+  async function refreshDev(ws, tool, setting, state) {
+    if (!wantsDev(state, ws)) return devCache.delete(ws.id)
+    const provider = DEV_PROVIDERS[tool]
+    if (!setting || !provider) return false
+    try {
+      const dev = await readDev(ws, provider, setting, devCache.get(ws.id)?.dev ?? null)
+      const before = JSON.stringify(devCache.get(ws.id)?.dev ?? null)
+      devCache.set(ws.id, { dev, at: Date.now() })
+      return JSON.stringify(dev) !== before
+    } catch (error) {
+      orca.log(`dev status failed in ${ws.name}: ${error?.message ?? error}`)
+      return false
+    }
+  }
+
   let polling = false
 
   async function pollPrs() {
@@ -68,6 +88,8 @@ export function installReview(ctx) {
         .filter((w) => forcedPr.has(w.id) || now - (prCache.get(w.id)?.at ?? 0) > PR_POLL_MS)
         .slice(0, PR_MAX_PER_ROUND)
       if (!due.length) return
+      const devSetting = String((await orca.settings.get('devBranch')) ?? '').trim()
+      const devState = normalizeState(await orca.storage.get(STORE_KEY))
       let changed = false
       // A tool found missing is skipped for the rest of this round only, so installing it later
       // takes effect on the next round without restarting the plugin.
@@ -85,6 +107,7 @@ export function installReview(ctx) {
             if (JSON.stringify(pr) !== before) changed = true
             const tool = knownTool(ws)
             if (tool) tools[tool] = 'ok'
+            if (await refreshDev(ws, tool, devSetting, devState)) changed = true
           } catch (error) {
             prCache.set(ws.id, { pr: prCache.get(ws.id)?.pr ?? null, at: Date.now() })
             if (error.tool) {
@@ -98,10 +121,15 @@ export function installReview(ctx) {
       await Promise.all(workers)
       const live = new Set(ctx.lastList.map((w) => w.id))
       for (const id of prCache.keys()) if (!live.has(id)) prCache.delete(id)
+      for (const id of devCache.keys()) if (!live.has(id)) devCache.delete(id)
       if (changed) {
         const prs = new Map([...prCache].map(([id, entry]) => [id, entry.pr]))
-        await withState((s) => applyMerged(s, ctx.lastList, prs))
-        const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null }))
+        const devs = new Map([...devCache].map(([id, entry]) => [id, entry.dev]))
+        await withState((s) => {
+          const merged = applyMerged(s, ctx.lastList, prs)
+          return applyOnDev(s, ctx.lastList, devs) || merged
+        })
+        const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null, dev: devCache.get(w.id)?.dev ?? null }))
         void ctx.announce(withPr)
         void requestReviewers(withPr)
       }

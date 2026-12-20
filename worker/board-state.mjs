@@ -98,6 +98,7 @@ export function makeBoard(input, existing) {
     autoStart: input?.autoStart !== false,
     autoDone: input?.autoDone !== false,
     autoMerged: input?.autoMerged !== false,
+    autoDev: input?.autoDev !== false,
     requireReady: input?.requireReady !== false,
     promptTemplate: cleanTemplate(input?.promptTemplate),
     // Start and Autopilot defaults: '' means none chosen.
@@ -122,6 +123,7 @@ export function makeBoard(input, existing) {
     autoAt: existing?.autoAt ?? {},
     startAt: existing?.startAt ?? {},
     mergedSeen: existing?.mergedSeen ?? {},
+    devSeen: existing?.devSeen ?? {},
     placedAt: existing?.placedAt ?? {},
     pinned: existing?.pinned ?? []
   }
@@ -136,6 +138,7 @@ export function normalizeState(raw) {
     autoAt: b.autoAt && typeof b.autoAt === 'object' ? b.autoAt : {},
     startAt: b.startAt && typeof b.startAt === 'object' ? b.startAt : {},
     mergedSeen: b.mergedSeen && typeof b.mergedSeen === 'object' ? b.mergedSeen : {},
+    devSeen: b.devSeen && typeof b.devSeen === 'object' ? b.devSeen : {},
     placedAt: b.placedAt && typeof b.placedAt === 'object' ? b.placedAt : {},
     reviewersAsked: b.reviewersAsked && typeof b.reviewersAsked === 'object' ? b.reviewersAsked : {},
     pinned: Array.isArray(b.pinned) ? b.pinned.filter((x) => typeof x === 'string') : []
@@ -299,6 +302,38 @@ export function applyMerged(state, workspaces, prs) {
   return changed
 }
 
+const DEV_WATCHED = new Set(['in-progress', 'in-review', 'testing'])
+
+/**
+ * Whether some board would act on this workspace's dev status: a card between Todo and Done on a
+ * board with the rule on. Dev status costs API calls, so it is read for these cards only.
+ */
+export function wantsDev(state, ws) {
+  return state.boards.some((board) => board.autoDev && belongsTo(board, ws) && DEV_WATCHED.has(columnFor(board, ws)))
+}
+
+/**
+ * Moves a card to Testing when its branch is on the dev branch. `devs` maps workspace id to its
+ * dev status, as `readDev` gives it. `devSeen` remembers which arrival (`since`) was handled, so a
+ * card moved back stays until the branch reaches dev again.
+ */
+export function applyOnDev(state, workspaces, devs) {
+  let changed = false
+  for (const ws of workspaces) {
+    const dev = devs.get(ws.id)
+    if (dev?.state !== 'on') continue
+    for (const board of state.boards) {
+      if (!board.autoDev || !hasColumn(board, 'testing') || !belongsTo(board, ws)) continue
+      if (board.devSeen[ws.id] === dev.since) continue
+      board.devSeen[ws.id] = dev.since
+      const column = columnFor(board, ws)
+      if (column === 'in-progress' || column === 'in-review') moveCard(state, board, ws.id, 'testing', `on ${dev.branch}`)
+      changed = true
+    }
+  }
+  return changed
+}
+
 /** Remembers what each listed workspace is called, so its Done record can name it after removal. */
 export function rememberWorkspaces(state, workspaces, now = Date.now()) {
   for (const w of workspaces) {
@@ -374,7 +409,7 @@ export function pruneGone(state, workspaces) {
   const keep = new Set([...workspaces.map((w) => w.id), ...Object.keys(state.lastSeen ?? {})])
   let changed = false
   for (const board of state.boards) {
-    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.placedAt, board.reviewersAsked]) {
+    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.devSeen, board.placedAt, board.reviewersAsked]) {
       for (const id of Object.keys(map)) {
         if (!keep.has(id)) {
           delete map[id]

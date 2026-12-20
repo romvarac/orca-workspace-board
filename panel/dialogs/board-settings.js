@@ -19,6 +19,14 @@ function textToColumns(text, old) {
   })
 }
 
+// The dev rule moves cards into a column named Testing, so say so when the board has none.
+function updateDevHint() {
+  const hasTesting = $('fColumns').value.split('\n').some((line) => line.split('|')[0].trim().toLowerCase() === 'testing')
+  $('fDevHint').hidden = !$('fDev').checked || hasTesting
+}
+$('fDev').addEventListener('change', updateDevHint)
+$('fColumns').addEventListener('input', updateDevHint)
+
 // Fills a project picker from Orca's Git projects, keeping `chosen` even before the list loads.
 async function fillProjectChoice(sel, chosen, emptyLabel) {
   sel.textContent = ''
@@ -62,6 +70,8 @@ export function openDialog(b) {
   $('fStart').checked = b?.autoStart ?? true
   $('fDone').checked = b?.autoDone ?? true
   $('fMerged').checked = b?.autoMerged ?? true
+  $('fDev').checked = b?.autoDev ?? true
+  updateDevHint()
   $('fReady').checked = b?.requireReady ?? true
   $('fAgent').value = b?.defaultAgent ?? ''
   $('fOpen').checked = b?.defaultOpen ?? false
@@ -100,6 +110,7 @@ $('boardForm').addEventListener('submit', async (e) => {
     autoStart: $('fStart').checked,
     autoDone: $('fDone').checked,
     autoMerged: $('fMerged').checked,
+    autoDev: $('fDev').checked,
     requireReady: $('fReady').checked,
     defaultProjectId: $('fProject').value,
     defaultAgent: $('fAgent').value,
