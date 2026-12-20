@@ -2,16 +2,17 @@
 import { $, el, ui } from '../ui.js'
 import { attentionItems } from '../../worker/attention.mjs'
 import { ASK_FOR_PR_TEXT } from '../../worker/review-rules.mjs'
-import { openFix } from '../dialogs/fix.js'
+import { openFix, rebaseIt, rebasing } from '../dialogs/fix.js'
 import { openMerge } from '../dialogs/merge.js'
 
 export const ATTENTION = '__attention'
-const ACTION_LABEL = { reply: 'Reply', fix: 'Fix it', merge: 'Merge', 'ask-pr': 'Ask for PR', open: 'Open', details: 'Details' }
+const ACTION_LABEL = { reply: 'Reply', fix: 'Fix it', rebase: 'Rebase it', merge: 'Merge', 'ask-pr': 'Ask for PR', open: 'Open', details: 'Details' }
 function runAction(item, action) {
   if (action === 'details') return ui.editTask(item.task)
   const ws = item.ws
   if (action === 'reply') return ui.openDrawer(ws, true)
   if (action === 'fix') return openFix(ws)
+  if (action === 'rebase') return rebaseIt(ws)
   if (action === 'merge') return openMerge(ws)
   if (action === 'ask-pr') return ui.openDrawer(ws, true, ASK_FOR_PR_TEXT)
   return ui.openDrawer(ws)
@@ -37,7 +38,15 @@ export function renderAttention() {
     for (const action of [...new Set(item.reasons.map((r) => r.action))]) {
       const button = el('button', action === item.reasons[0].action ? 'primary' : null, ACTION_LABEL[action])
       button.type = 'button'
-      button.onclick = () => runAction(item, action)
+      if (action === 'rebase') {
+        // Disabled while the request is in flight, so a double click starts one agent.
+        button.disabled = rebasing.has(item.ws.id)
+        button.onclick = async () => {
+          button.disabled = true
+          await runAction(item, action)
+          button.disabled = false
+        }
+      } else button.onclick = () => runAction(item, action)
       acts.append(button)
     }
     li.append(head, meta, why, acts)

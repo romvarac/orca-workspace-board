@@ -78,6 +78,18 @@
       <label class="check"><input id="fOpen" type="checkbox"> Open the workspace when a task starts</label>
     </fieldset>
     <fieldset>
+      <legend>Factory loop</legend>
+      <label class="check"><input id="fPaused" type="checkbox"> Pause all automation</label>
+      <label class="check"><input id="fAskPr" type="checkbox"> Ask the agent for a PR when it finishes without one</label>
+      <label class="check"><input id="fFixCi" type="checkbox"> Fix failing CI by itself (at most twice per request)</label>
+      <label class="check"><input id="fRebase" type="checkbox"> Rebase when the request has conflicts (at most twice per request)</label>
+      <label for="fLoopCap">Automatic actions per day</label>
+      <input id="fLoopCap" type="number" min="1" max="50" value="10">
+      <label for="fBudget">Token budget per card (0 = none)</label>
+      <input id="fBudget" type="number" min="0" value="0">
+      <p class="muted">Pausing keeps every setting here, Autopilot and the stations; none of them runs until you clear it.</p>
+    </fieldset>
+    <fieldset>
       <legend>Autopilot</legend>
       <label class="check"><input id="fAutopilot" type="checkbox"> Start the next ready task by itself when In progress has room</label>
       <label for="fCap">At most this many starts a day</label>
@@ -88,6 +100,10 @@
         <code>In progress | 3</code>). It takes tasks from the first column, oldest first, only when ready.
         Each start creates a workspace and runs an agent on your subscription.</p>
     </fieldset>
+    <label for="fStations">Stations: start an agent when a card enters a column (one per line)</label>
+    <textarea id="fStations" rows="3" placeholder="In review: claude: Review this branch against the task's criteria"></textarea>
+    <p class="muted">Write <code>Column name: agent: prompt</code>, up to 10 lines. The agent starts in the card's workspace,
+      each time a card enters that column, and counts toward the daily limit of automatic actions.</p>
     <label class="check"><input id="fReady" type="checkbox" checked> Only start tasks that have a description and acceptance criteria</label>
     <label for="fTemplate">Prompt template for Start (uses {title}, {description}, {criteria}, {checklist})</label>
     <textarea id="fTemplate" rows="8"></textarea>

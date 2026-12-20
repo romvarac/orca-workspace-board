@@ -51,8 +51,13 @@ function draw(s) {
 
   body.append(el('h3', null, 'First pass, last 30 days'))
   body.append(el('p', null, s.firstPass.finished
-    ? `${s.firstPass.clean} of ${s.firstPass.finished} finished without Fix it.`
+    ? `${s.firstPass.clean} of ${s.firstPass.finished} finished without a fix, yours or automatic.`
     : 'Nothing finished yet.'))
+
+  body.append(el('p', null, s.touches.finished
+    ? `Human touches: ${String(Math.round(s.touches.average * 10) / 10)} per finished card`
+    : 'Human touches: nothing finished yet'))
+  body.append(el('p', null, `Automatic actions, last 30 days: ${s.loop.actions}`))
 
   body.append(el('h3', null, 'Autopilot, last 30 days'))
   body.append(el('p', null, `${s.autopilot.starts} started, ${s.autopilot.finished} of those finished, ${s.autopilot.failures} could not start.`))

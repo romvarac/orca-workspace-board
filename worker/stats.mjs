@@ -1,11 +1,14 @@
 // A board's stats from card history: throughput, cycle time, time per column, first-pass yield,
-// Autopilot, tokens.
+// Autopilot, human touches, automatic actions, tokens.
 // Pure. History keeps 40 entries a card for 30 days, so these describe recent work.
 import { belongsTo, doneColumn } from './board-state.mjs'
 
 const DAY_MS = 86400000
 const WEEKS = 8
 const RECENT_MS = 30 * DAY_MS
+// A person's actions on a card, and the board's own (loop and stations).
+const TOUCH_KINDS = new Set(['reply', 'fix', 'merge-click', 'resume', 'rebase-click'])
+const LOOP_KINDS = new Set(['loop-ask-pr', 'loop-fix', 'loop-rebase', 'station'])
 
 /** Monday 00:00 local time of the week holding `ms`. */
 export function weekStart(ms) {
@@ -48,6 +51,8 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
   // Cards finished lately, and how many of them never needed Fix it.
   let recentFinished = 0
   let recentClean = 0
+  const touchCounts = [] // human touches of each card finished lately
+  let loopActions = 0
 
   for (const id of ids) {
     const entries = (state.activity[id] ?? []).filter(onThisBoard)
@@ -62,6 +67,7 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
       if (now - e.at > RECENT_MS) continue
       if (e.kind === 'started' && /^Started by Autopilot/.test(e.text)) autopilotStarts += 1
       if (e.kind === 'autopilot-failed') autopilotFailures += 1
+      if (LOOP_KINDS.has(e.kind)) loopActions += 1
     }
 
     if (finishedAt) {
@@ -70,7 +76,8 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
       if (byAutopilot && now - finishedAt <= RECENT_MS) autopilotFinished += 1
       if (now - finishedAt <= RECENT_MS) {
         recentFinished += 1
-        if (!entries.some((e) => e.kind === 'fix')) recentClean += 1
+        if (!entries.some((e) => e.kind === 'fix' || e.kind === 'loop-fix')) recentClean += 1
+        touchCounts.push(entries.filter((e) => TOUCH_KINDS.has(e.kind)).length)
       }
     }
 
@@ -101,6 +108,8 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
     cycle: { median: median(recentCycles), average: average(recentCycles), count: recentCycles.length },
     columns: board.columns.filter((c) => c.id !== done).map((c) => ({ id: c.id, name: c.name, average: average(columnTime.get(c.id)), count: columnTime.get(c.id).length })),
     firstPass: { clean: recentClean, finished: recentFinished },
+    touches: { average: average(touchCounts), finished: touchCounts.length },
+    loop: { actions: loopActions },
     autopilot: { starts: autopilotStarts, failures: autopilotFailures, finished: autopilotFinished },
     tokens: { total: totalTokens, perFinished: finishedTokens.length ? Math.round(average(finishedTokens)) : null }
   }

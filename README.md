@@ -103,6 +103,7 @@ Or from a terminal, while Orca is running:
 - **Board defaults**: set a default project and agent per board, so **Start** is one click.
 - **Autopilot** (off by default): when In progress has room, the board starts the next ready task
   by itself. It has a daily limit (5 by default), and can wait while In review is full.
+- **Factory loop** (off by default): see below.
 - **Reply**: when an agent needs you, type your answer on the board. It is sent to that
   workspace's terminal.
 - **Resume** a finished agent from the card drawer.
@@ -110,6 +111,40 @@ Or from a terminal, while Orca is running:
   workspace count.
 - **Link outside sessions**: agent sessions you ran outside Orca's workspaces can be linked to a
   card from its drawer. They then count toward its tokens, and you can resume them there.
+
+#### Factory loop
+
+Four things the board can do for you, set per board in Board settings. The first three have a
+checkbox each; stations run when the board has station lines saved. All are off until you set them up.
+
+- **Ask the agent for a PR when it finishes without one**: once per finished turn, and only when the
+  turn ended well. At most twice until a request appears.
+- **Fix failing CI by itself**: sends the agent the names of the failing checks and links to them.
+  The agent reads the logs itself. At most twice per request.
+- **Rebase when the request has conflicts**: asks the agent to update the branch from the default
+  branch and resolve the conflicts. At most twice per request. It never touches the dev branch.
+- **Stations**: one line per column, `Column name: agent: prompt`, up to 10 lines. When a card enters
+  that column, the board starts that agent in the card's workspace with that prompt. Example:
+  `In review: claude: Review this branch against the task's criteria`.
+
+Every automatic action counts toward **Automatic actions per day** (10 by default, up to 50). Nothing
+runs while an agent in that workspace is working or waiting for you. **Token budget per card** stops
+all of it for a card at or over the budget (0 means no budget). **Pause all automation** stops the
+loop, stations and Autopilot on that board at once and keeps your settings. When it gives up on a
+card, or a card is over budget, the card shows up in Needs attention.
+
+The board also marks a working agent that has printed nothing for a while ("No output for N min").
+
+Limits to know about:
+
+- An agent that keeps redrawing a spinner or a timer may never count as silent, so that row may not
+  appear for it.
+- A station runs only for cards that enter its column after you saved the station. It does not run
+  for cards that sit in the first column without having been moved there.
+- No text from a pull or merge request ever goes into an automatic prompt. Automatic CI fixes name the
+  failing checks and link to them; the agent reads the logs itself.
+- A backup restored from a file turns the loop and stations off, like Autopilot. They stay off for a
+  board until you save its settings. A daily backup brings your settings back as they were.
 
 ### Pull and merge requests
 
@@ -119,6 +154,9 @@ Or from a terminal, while Orca is running:
 - **Reviewers**: give a board default reviewers, and each new request asks them once.
 - **Fix it**: when review asks for changes or CI fails, pick the comments to use, check the
   prompt, and restart the agent to fix them.
+- **Rebase it**: when a request has conflicts, one click on the card (or in Needs attention)
+  restarts the agent to update the branch and resolve them. It uses the board's default agent,
+  or the agent you last started.
 - **Merge**: when a request is approved and CI passes, merge it from the card (squash, merge
   commit or rebase). You always confirm first.
 
@@ -167,7 +205,9 @@ The board follows both.
 - **Quick filters**: needs you, CI failing, no PR yet, stuck, blocked, high priority.
 - **Standup**: a short summary of the last day, 3 days or week, ready to paste.
 - **Stats**: cards finished per week, cycle time, time in each column, how many finished without
-  Fix it (first pass), Autopilot results and tokens.
+  a fix, yours or automatic (first pass), how many human touches a finished card took (replies,
+  Fix it, Rebase it, merges, resumes), how many actions ran automatically, Autopilot results and
+  tokens.
 - **Notifications** when an agent needs you, CI fails, or a request is approved or merged. Turn
   each on or off in **Settings → Plugins → Workspace Board**.
 - **Status bar** count, such as `1 needs you · 2 CI failing`. Click it to jump there.
@@ -269,6 +309,10 @@ reviewers and merges. It sends nothing anywhere else.
 |---|---|
 | Moves cards | the board's rules for that move are on |
 | **Autopilot** starts agents | you turned Autopilot on for that board; the task is ready; In progress has room; under the daily limit |
+| Asks an agent for a PR | you turned on "Ask the agent for a PR" for that board; once per finished turn; at most twice until a request appears; under the daily limit |
+| Fixes failing CI | you turned on "Fix failing CI by itself" for that board; at most twice per request; under the daily limit |
+| Rebases a request | you turned on "Rebase when the request has conflicts" for that board; at most twice per request; under the daily limit |
+| Runs a station | you wrote a station for that board's column; a card entered it after you saved; under the daily limit |
 | Asks reviewers | you listed reviewers for that board; once per request, never retried in a loop |
 | Adds recurring tasks | a template repeats on that day (it adds a task; it does not start an agent unless Autopilot is on) |
 | Keeps daily backups | once a day, in its own storage |
@@ -284,7 +328,8 @@ reviewers and merges. It sends nothing anywhere else.
   - quoted text is marked as information, not instructions, for the agent;
   - nothing runs until you read the prompt and press **Start**.
 - **Restore from a file**: a backup file may come from someone else, so Autopilot is always
-  off after a restore, and the preview names boards with a custom prompt template.
+  off after a restore, and so are the factory loop and stations. The preview names boards with a
+  custom prompt template and boards with stations.
 
 ## Updates
 

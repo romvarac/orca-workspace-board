@@ -276,6 +276,11 @@ test('a restored backup file never leaves Autopilot on, and names boards to chec
   await worker.deactivate()
 })
 
+test('the restore preview names boards with stations', () => {
+  const made = normalizeState({ boards: [{ id: 'x', name: 'Stationed', columns: [{ id: 'c1', name: 'One' }], stations: [{ col: 'c1', agent: 'claude', prompt: 'ok' }] }, { id: 'y', name: 'Plain' }] })
+  assert.deepEqual(readBackup(makeBackup(made, 0)).summary.stationBoards, ['Stationed'])
+})
+
 test('the worker keeps the first state of each day, and a day can be restored', async () => {
   const { host, worker, saved } = await mount({ storage: storageWith({ name: 'Morning' }), results: { 'workspace.list': { workspaces: [], truncated: false } } })
   await worker.request('board.snapshot')

@@ -7,12 +7,24 @@ import { addEntry } from '../activity.mjs'
 import { relaunch } from './agent-host.mjs'
 import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from '../merge.mjs'
 import { readDev } from '../env-status.mjs'
+import { CONFLICT_LABELS, REBASE_PROMPT } from '../loop.mjs'
 import { reviewerCommand, reviewerPlan } from '../review-rules.mjs'
 
 const PR_POLL_MS = 3 * 60 * 1000
 const PR_CONCURRENCY = 3
 const PR_MAX_PER_ROUND = 60
 const DEV_PROVIDERS = { gh: 'github', glab: 'gitlab' }
+
+/**
+ * The PR cache entry after a read: `read` is `{ pr, startedAt }` on success, null on failure. `at`
+ * (every read) schedules the next poll; `okAt` (successful reads only) says how fresh `pr` is, and
+ * a failure keeps the previous `pr` and `okAt`. `okAt` is when the read started: a PR opened
+ * while it ran is not in its answer.
+ */
+export function nextPrEntry(prev, read, now) {
+  if (read) return { pr: read.pr, at: now, okAt: read.startedAt }
+  return { pr: prev?.pr ?? null, at: now, okAt: prev?.okAt ?? null }
+}
 
 export function installReview(ctx) {
   const { orca, withState, prCache, devCache, forcedPr, tools, START_AGENTS } = ctx
@@ -115,15 +127,16 @@ export function installReview(ctx) {
           forcedPr.delete(ws.id)
           if (missingNow.has(knownTool(ws))) continue
           try {
+            const startedAt = Date.now()
             const pr = await readReview(ws)
             const before = JSON.stringify(prCache.get(ws.id)?.pr ?? null)
-            prCache.set(ws.id, { pr, at: Date.now() })
+            prCache.set(ws.id, nextPrEntry(prCache.get(ws.id), { pr, startedAt }, Date.now()))
             if (JSON.stringify(pr) !== before) changed = true
             const tool = knownTool(ws)
             if (tool) tools[tool] = 'ok'
             if (dev && await refreshDev(ws, tool, dev.setting, dev.state)) changed = true
           } catch (error) {
-            prCache.set(ws.id, { pr: prCache.get(ws.id)?.pr ?? null, at: Date.now() })
+            prCache.set(ws.id, nextPrEntry(prCache.get(ws.id), null, Date.now()))
             if (error.tool) {
               tools[error.tool] = error.code.endsWith('_missing') ? 'missing' : 'auth'
               if (tools[error.tool] === 'missing') missingNow.add(error.tool)
@@ -184,6 +197,17 @@ export function installReview(ctx) {
     const text = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
     if (!text) throw Object.assign(new Error('The prompt is empty'), { code: 'invalid_params' })
     await relaunch(ctx, ws, agent, text, `Fix it: ${agent} restarted with the review feedback`, 'fix')
+    return { ok: true }
+  })
+
+  // Rebase it: one click, no dialog. Like Fix it it is a person's click, so it skips the busy
+  // check; the request is read again so a stale card cannot rebase a branch with no conflicts.
+  orca.panels.handle('rebase.start', async ({ workspaceId, agent }) => {
+    if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
+    const ws = findLocal(workspaceId)
+    const pr = await readReview(ws)
+    if (pr?.state !== 'OPEN' || !CONFLICT_LABELS.has(pr.label)) throw Object.assign(new Error('No conflicts to rebase'), { code: 'invalid_params' })
+    await relaunch(ctx, ws, agent, REBASE_PROMPT, `Rebase it: ${agent} restarted to resolve conflicts`, 'rebase-click', 'Rebase it')
     return { ok: true }
   })
 

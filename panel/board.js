@@ -1,6 +1,6 @@
 import { $, ago, el, request, showError, store, ui } from './ui.js'
 import { canMerge, mergeButton, openMerge } from './dialogs/merge.js'
-import { canFix, needsFix, openFix } from './dialogs/fix.js'
+import { canFix, needsFix, needsRebase, openFix, rebaseIt, rebasing } from './dialogs/fix.js'
 import { openStart } from './dialogs/start.js'
 import { openDialog } from './dialogs/board-settings.js'
 import './dialogs/standup.js'
@@ -288,6 +288,21 @@ import { installSearch } from './search.js'
   }
 
 
+  function rebaseButton(ws, inDrawer = false) {
+    const button = el('button', null, 'Rebase it')
+    button.type = 'button'
+    button.title = 'Start the agent again to update the branch and resolve conflicts'
+    button.disabled = rebasing.has(ws.id)
+    button.onclick = async (e) => {
+      e.stopPropagation()
+      if (inDrawer) closeCardDrawer()
+      button.disabled = true
+      await rebaseIt(ws)
+      button.disabled = false
+    }
+    return button
+  }
+
   // The workspace drawer: agents, latest output, reply, history.
   let drawerId = null
   function openButton(ws) {
@@ -314,6 +329,7 @@ import { installSearch } from './search.js'
           fix.onclick = () => { closeCardDrawer(); openFix(w) }
           buttons.push(fix)
         }
+        if (needsRebase(w.pr) && canFix(w)) buttons.push(rebaseButton(w, true))
         return buttons
       }
     }, focusReply, replyText)
@@ -386,6 +402,7 @@ import { installSearch } from './search.js'
       fix.onclick = (e) => { e.stopPropagation(); openFix(ws) }
       acts.append(fix)
     }
+    if (needsRebase(ws.pr) && canFix(ws)) acts.append(rebaseButton(ws))
     if (canMerge(ws)) acts.append(mergeButton(ws))
     if (needsPr(ws, columnFor(b, ws))) acts.append(askForPrButton(ws))
     if (ws.status?.state === 'permission') {

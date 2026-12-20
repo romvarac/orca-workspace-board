@@ -1,5 +1,6 @@
 // Calls every panel request once against Orca's stand-in host. Refusals such as "not ready" are
 // fine; a missing name or method (a slip when moving code between files) fails the test.
+import assert from 'node:assert/strict'
 import { mockHost, mountWorker, test } from 'orca/testing'
 import { STORE_KEY, normalizeState } from '../worker/board-state.mjs'
 
@@ -51,6 +52,7 @@ test('every panel request runs without a missing name or method', async () => {
     ['card.resume', { workspaceId: 'w1', sessionId: 's' }],
     ['fix.prepare', { workspaceId: 'w1' }],
     ['fix.start', { workspaceId: 'w1', agent: 'claude', prompt: 'p' }],
+    ['rebase.start', { workspaceId: 'w1', agent: 'claude' }],
     ['review.merge', { workspaceId: 'w1', method: 'squash' }],
     ['task.start', { taskId: 't', boardId: 'b', projectId: 'p1', agent: 'claude', name: 'n' }],
     ['task.delete', { taskId: 't' }],
@@ -70,4 +72,11 @@ test('every panel request runs without a missing name or method', async () => {
   for (const l of worker.logs) if (/is not defined|is not a function|Cannot read properties/.test(l)) bad.push(`log: ${l}`)
   await worker.deactivate()
   if (bad.length) throw new Error(`Broken by the split:\n${bad.join('\n')}`)
+})
+
+test('Rebase it refuses an unknown agent', async () => {
+  const host = mockHost({ storage: { [STORE_KEY]: normalizeState({ boards: [{ id: 'b', name: 'B' }] }) }, results: { 'workspace.list': { workspaces: [row], truncated: false } } })
+  const worker = await mountWorker(await import('../worker/main.mjs'), { host })
+  await assert.rejects(worker.request('rebase.start', { workspaceId: 'w1', agent: 'nope' }), { code: 'invalid_params', message: 'Unknown agent' })
+  await worker.deactivate()
 })

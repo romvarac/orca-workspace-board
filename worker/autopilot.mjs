@@ -26,6 +26,7 @@ const startsToday = (board, now) => (board.autopilotDay === localDay(now) ? boar
 export function autopilotStatus(state, board, workspaces, now = Date.now(), truncated = false) {
   const base = { today: startsToday(board, now), cap: board.autopilotCap }
   if (!board.autopilot) return { ...base, state: 'off', reason: 'Autopilot off' }
+  if (board.automationPaused) return { ...base, state: 'paused', reason: 'All automation is paused' }
   if (board.autopilotPauseUntil > now) {
     const until = new Date(board.autopilotPauseUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     return { ...base, state: 'paused', reason: `Autopilot paused until ${until} after a failed start (save the board to retry now)` }

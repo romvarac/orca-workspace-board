@@ -850,6 +850,54 @@ test('first-pass yield counts finished cards that never needed Fix it', () => {
   assert.deepEqual(s.firstPass, { clean: 1, finished: 2 })
 })
 
+test('first-pass yield counts an automatic CI fix as needing a fix', () => {
+  const day = 86400000
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  const board = state.boards[0]
+  moveCard(state, board, 'clean', 'done', 'PR #1 merged', NOON - day)
+  addEntry(state, 'auto', 'Automatic fix: claude restarted', NOON - 3 * day, 'loop-fix')
+  moveCard(state, board, 'auto', 'done', 'PR #2 merged', NOON - 2 * day)
+
+  const s = buildStats(state, board, [ws('clean', 'done'), ws('auto', 'done')], NOON)
+
+  assert.deepEqual(s.firstPass, { clean: 1, finished: 2 })
+})
+
+test('human touches average the person-made entries over cards finished in 30 days', () => {
+  const day = 86400000
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  const board = state.boards[0]
+  const touch = (id, kind, n) => { for (let i = 0; i < n; i += 1) addEntry(state, id, kind, NOON - 5 * day + i, kind) }
+  touch('three', 'reply', 1)
+  touch('three', 'fix', 1)
+  touch('three', 'rebase-click', 1)
+  touch('three', 'loop-fix', 4)
+  touch('one', 'merge-click', 1)
+  touch('one', 'loop-rebase', 2)
+  moveCard(state, board, 'three', 'done', 'PR #1 merged', NOON - day)
+  moveCard(state, board, 'one', 'done', 'PR #2 merged', NOON - day)
+  touch('open', 'reply', 9)
+  moveCard(state, board, 'open', 'in-progress', 'x', NOON - day)
+
+  const s = buildStats(state, board, [ws('three', 'done'), ws('one', 'done'), ws('open', 'working')], NOON)
+
+  assert.deepEqual(s.touches, { average: 2, finished: 2 })
+})
+
+test('human touches are null when nothing finished, and loop actions count automatic entries', () => {
+  const day = 86400000
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  const board = state.boards[0]
+  for (const kind of ['loop-ask-pr', 'loop-fix', 'loop-rebase', 'station', 'reply']) addEntry(state, 'w', kind, NOON - day, kind)
+  addEntry(state, 'w', 'old', NOON - 40 * day, 'loop-fix')
+  moveCard(state, board, 'w', 'in-progress', 'x', NOON - day)
+
+  const s = buildStats(state, board, [ws('w', 'working')], NOON)
+
+  assert.deepEqual(s.touches, { average: null, finished: 0 })
+  assert.deepEqual(s.loop, { actions: 4 })
+})
+
 test('stats of an empty board are zeros and blanks, not errors', () => {
   const state = normalizeState({ boards: [{ id: 'b', name: 'B' }] })
   const s = buildStats(state, state.boards[0], [], NOON)
@@ -1117,4 +1165,71 @@ test('pruneGone forgets the dev status of a gone workspace', () => {
   state.devStatus = { kept: dev, gone: dev }
   assert.equal(pruneGone(state, [ws('kept', 'idle')]), true)
   assert.deepEqual(state.devStatus, { kept: dev })
+})
+
+test('attention flags a working agent that printed nothing for over 20 minutes', () => {
+  const state = { boards: [makeBoard({ name: 'B', source: { kind: 'all' } })], tasks: [] }
+  const rows = (silentSince) => attentionItems({ ...state, workspaces: [{ ...ws('quiet', 'working'), hostId: 'local', silentSince }] }, NOON)
+    .map((i) => i.reasons.map((r) => `${r.key}:${r.action}:${r.label}`))
+  assert.deepEqual(rows(NOON - 25 * 60000), [['silent:open:No output for 25 min']])
+  assert.deepEqual(rows(NOON - 10 * 60000), [])
+  assert.deepEqual(rows(null), [])
+})
+
+test('Autopilot reports that all automation is paused while the master switch is on', () => {
+  const state = pilotState({ automationPaused: true }, [{ id: 't1', title: 'Ready' }])
+  const status = autopilotStatus(state, state.boards[0], [], NOON)
+  assert.deepEqual([status.state, status.reason], ['paused', 'All automation is paused'])
+})
+
+test('Needs attention names each automatic action that gave up, and a card over its token budget', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team', loop: { fixCi: true, rebase: true }, cardTokenBudget: 100 }] })
+  const open = (extra) => ({ kind: 'PR', number: 7, state: 'OPEN', label: 'Open', checks: 'passing', ...extra })
+  const spent = { pr: 7, count: 2 }
+  state.boards[0].loopTries = { red: { 'fix-ci': spent }, conflict: { rebase: spent }, rich: {} }
+  const workspaces = [
+    { ...ws('red', 'done'), hostId: 'local', pr: open({ checks: 'failing' }) },
+    { ...ws('conflict', 'done'), hostId: 'local', pr: open({ label: 'Conflicts' }) },
+    { ...ws('rich', 'done'), hostId: 'local', pr: null, prChecked: false, usage: { tokens: 100 } }
+  ]
+  const items = attentionItems({ ...state, workspaces }, NOON)
+  const rows = (id) => items.find((i) => i.id === id).reasons.map((r) => `${r.key}:${r.action}:${r.label}`)
+  assert.deepEqual(rows('red'), ['ci-failing:fix:CI failing', 'loop-gave-up:fix:Automatic CI fixes gave up'])
+  assert.deepEqual(rows('conflict'), ['changes:fix:Conflicts', 'rebase-gave-up:rebase:Automatic rebases gave up'])
+  assert.deepEqual(rows('rich'), ['over-budget:open:Over token budget'])
+})
+
+test('no gave-up or budget row appears when the board has no automatic action on', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team', cardTokenBudget: 100 }] })
+  state.boards[0].loopTries = { red: { 'fix-ci': { pr: 7, count: 2 } } }
+  const pr = { kind: 'PR', number: 7, state: 'OPEN', label: 'Open', checks: 'failing' }
+  const items = attentionItems({ ...state, workspaces: [{ ...ws('red', 'done'), hostId: 'local', pr, usage: { tokens: 500 } }] }, NOON)
+  assert.deepEqual(items[0].reasons.map((r) => r.key), ['ci-failing'])
+})
+
+test('Needs attention says when automatic PR requests gave up, until a PR appears', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team', loop: { askPr: true } }] })
+  state.boards[0].loopTries = { lonely: { 'ask-pr': { pr: null, count: 2 } } }
+  const lonely = { ...ws('lonely', 'done'), hostId: 'local', pr: null, prChecked: true }
+  const rows = (w) => attentionItems({ ...state, workspaces: [w] }, NOON).flatMap((i) => i.reasons.map((r) => `${r.key}:${r.action}:${r.label}`))
+  assert.deepEqual(rows(lonely), ['ask-pr-gave-up:ask-pr:Automatic PR requests gave up', 'no-pr:ask-pr:No PR yet'])
+  assert.deepEqual(rows({ ...lonely, pr: { kind: 'PR', number: 7, state: 'OPEN', label: 'Open', checks: 'passing' } }), [])
+})
+
+test('gave-up and budget rows come from the first board holding the workspace with that action on', () => {
+  const state = normalizeState({ boards: [{ id: 'plain', name: 'Plain', cardTokenBudget: 100 }, { id: 'fix', name: 'Fix', loop: { fixCi: true }, cardTokenBudget: 100 }] })
+  state.boards[1].loopTries = { red: { 'fix-ci': { pr: 7, count: 2 } } }
+  const pr = { kind: 'PR', number: 7, state: 'OPEN', label: 'Open', checks: 'failing' }
+  const items = attentionItems({ ...state, workspaces: [{ ...ws('red', 'done'), hostId: 'local', pr, usage: { tokens: 500 } }] }, NOON)
+  assert.deepEqual(items[0].reasons.map((r) => r.key), ['ci-failing', 'loop-gave-up', 'over-budget'])
+})
+
+import { nextPrEntry } from '../worker/handlers/review.mjs'
+
+test('a successful PR read stamps okAt with its start; a failed one keeps the previous PR and okAt', () => {
+  const pr = { kind: 'PR', number: 7, state: 'OPEN', label: 'Open', checks: 'passing' }
+  assert.deepEqual(nextPrEntry(undefined, { pr: null, startedAt: 90 }, 100), { pr: null, at: 100, okAt: 90 })
+  assert.deepEqual(nextPrEntry({ pr: null, at: 100, okAt: 90 }, { pr, startedAt: 190 }, 200), { pr, at: 200, okAt: 190 })
+  assert.deepEqual(nextPrEntry({ pr, at: 200, okAt: 190 }, null, 300), { pr, at: 300, okAt: 190 })
+  assert.deepEqual(nextPrEntry(undefined, null, 300), { pr: null, at: 300, okAt: null })
 })

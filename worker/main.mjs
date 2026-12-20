@@ -22,6 +22,8 @@ import { installDrawer } from './handlers/drawer.mjs'
 import { installAnnounce } from './handlers/announce.mjs'
 import { installUsage } from './handlers/usage.mjs'
 import { installBackup } from './handlers/backup.mjs'
+import { installSilence } from './handlers/silence.mjs'
+import { SILENCE_CHECK_MS } from './silence.mjs'
 import { DIGEST_LAST_KEY, buildDigest, digestIsDue } from './digest.mjs'
 
 const REFRESH_DEBOUNCE_MS = 400
@@ -79,11 +81,13 @@ export default async function activate(orca) {
     withState,
     listWorkspaces,
     lastList: [],
-    prCache: new Map(), // workspace id -> { pr, at }
+    prCache: new Map(), // workspace id -> { pr, at, okAt }, see nextPrEntry in ./handlers/review.mjs
     devCache: new Map(), // workspace id -> { dev, at }
     forcedPr: new Set(),
     // Each workspace's latest finished agent turn: workspace id -> { outcome, at, terminalId }.
     finishes: new Map(),
+    // Per working workspace: { hash, since } of its agent's terminal output, see ./handlers/silence.mjs.
+    silence: new Map(),
     // Each tool's state as the board shows it: unknown, ok, missing or auth (signed out).
     tools: { gh: 'unknown', glab: 'unknown' },
     START_AGENTS: new Set(START_AGENT_LIST),
@@ -102,6 +106,7 @@ export default async function activate(orca) {
   const { runRepeats } = installTaskHandlers(ctx)
   installDrawer(ctx)
   const { dailyBackup } = installBackup(ctx)
+  const { checkSilence } = installSilence(ctx)
   // The day's backup comes first, so it holds the boards from before any recurring task is added.
   void dailyBackup().then(runRepeats)
   every(DAILY_BACKUP_CHECK_MS, () => { void dailyBackup().then(runRepeats) })
@@ -143,7 +148,7 @@ export default async function activate(orca) {
     // Dev status already rides on each workspace.
     const { lastSeen, activity, devStatus, ...forPanel } = state
     void refreshUsage()
-    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, prChecked: prChecked(w), usage: ctx.usage.get(w.id) ?? null }))
+    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, prChecked: prChecked(w), prReadAt: ctx.prCache.get(w.id)?.okAt ?? null, usage: ctx.usage.get(w.id) ?? null, silentSince: w.status?.state === 'working' ? ctx.silence.get(w.id)?.since ?? null : null }))
     void announce(withPr)
     void requestReviewers(withPr)
     void runAutopilot(workspaces, truncated)
@@ -169,6 +174,7 @@ export default async function activate(orca) {
   digest()
   every(DIGEST_CHECK_MS, digest)
   every(STATUS_REFRESH_MS, () => { void snapshot().catch((e) => orca.log(`status refresh failed: ${e.message}`)) })
+  every(SILENCE_CHECK_MS, () => { void checkSilence().catch((e) => orca.log(`silence check failed: ${e.message}`)) })
   every(PR_POLL_MS, () => { void pollPrs().catch((e) => orca.log(`PR poll failed: ${e.message}`)) })
 
   // Agent and workspace changes: apply auto-review now (even with the panel closed), then tell
@@ -187,7 +193,8 @@ export default async function activate(orca) {
     if (id && state === 'working') pendingStarts.set(id, event.mainAgent?.stateStartedAt ?? event.receivedAt)
     // A finished agent may have just opened or updated a pull request: check it now.
     if (id && state === 'done') {
-      ctx.finishes.set(id, { outcome: event.mainAgent?.outcome ?? '', at: event.mainAgent?.stateStartedAt ?? event.receivedAt, terminalId: event.terminalId ?? null })
+      // `at` is on the worker's clock, like the PR cache's read times it is compared with.
+      ctx.finishes.set(id, { outcome: event.mainAgent?.outcome ?? '', at: event.receivedAt ?? Date.now(), terminalId: event.terminalId ?? null })
       ctx.forcedPr.add(id)
       usageIsStale()
     }

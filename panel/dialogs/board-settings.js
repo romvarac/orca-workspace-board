@@ -2,6 +2,7 @@
 import { $, el, request, showError, store, ui } from '../ui.js'
 import { closable } from '../overlay.js'
 import { FACTORY_COLUMNS as FACTORY } from '../../worker/board-state.mjs'
+import { parseStations, stationsText } from '../../worker/stations.mjs'
 import { DEFAULT_PROMPT_TEMPLATE } from '../../worker/task-details.mjs'
 
 let editing = null
@@ -66,6 +67,7 @@ export function openDialog(b) {
     box.append(l)
   }
   $('fColumns').value = columnsToText(b?.columns ?? FACTORY)
+  $('fStations').value = stationsText(b?.stations ?? [], b?.columns ?? [])
   $('fAuto').checked = b?.autoReview ?? true
   $('fStart').checked = b?.autoStart ?? true
   $('fDone').checked = b?.autoDone ?? true
@@ -76,6 +78,12 @@ export function openDialog(b) {
   $('fAgent').value = b?.defaultAgent ?? ''
   $('fOpen').checked = b?.defaultOpen ?? false
   $('fAutopilot').checked = b?.autopilot ?? false
+  $('fPaused').checked = b?.automationPaused ?? false
+  $('fAskPr').checked = b?.loop?.askPr ?? false
+  $('fFixCi').checked = b?.loop?.fixCi ?? false
+  $('fRebase').checked = b?.loop?.rebase ?? false
+  $('fLoopCap').value = String(b?.loopCap ?? 10)
+  $('fBudget').value = String(b?.cardTokenBudget ?? 0)
   $('fCap').value = String(b?.autopilotCap ?? 5)
   $('fGate').value = String(b?.reviewGate ?? 0)
   $('fArchive').value = String(b?.archiveAfterDays ?? 14)
@@ -116,6 +124,10 @@ $('boardForm').addEventListener('submit', async (e) => {
     defaultAgent: $('fAgent').value,
     defaultOpen: $('fOpen').checked,
     autopilot: $('fAutopilot').checked,
+    automationPaused: $('fPaused').checked,
+    loop: { askPr: $('fAskPr').checked, fixCi: $('fFixCi').checked, rebase: $('fRebase').checked },
+    loopCap: Number.parseInt($('fLoopCap').value, 10) || 10,
+    cardTokenBudget: Math.max(0, Number.parseInt($('fBudget').value, 10) || 0),
     autopilotCap: Number.parseInt($('fCap').value, 10) || 5,
     reviewGate: Math.max(0, Number.parseInt($('fGate').value, 10) || 0),
     archiveAfterDays: Math.max(0, Number.parseInt($('fArchive').value, 10) || 0),
@@ -123,6 +135,11 @@ $('boardForm').addEventListener('submit', async (e) => {
     reviewers: $('fReviewers').value,
     promptTemplate: $('fTemplate').value
   }
+  // Stations are matched to the columns saved so far; a column added in this same form needs a first save.
+  const parsed = parseStations($('fStations').value, input.columns.filter((c) => c.id))
+  if (parsed.errors.length) return showError(new Error(`Stations: ${parsed.errors.join('; ')}`))
+  input.stations = parsed.stations
+  input.stationsOn = true
   try {
     const res = await request('board.save', { board: input, boardId: editing?.id })
     ui.boardId = res.boardId

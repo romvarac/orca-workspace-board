@@ -62,6 +62,7 @@ export function readBackup(file) {
       // Boards that would start agents by themselves, or send agents a prompt other than the
       // default: a backup file may come from someone else, so the panel names these.
       autopilotBoards: state.boards.filter((b) => b.autopilot).map((b) => b.name),
+      stationBoards: state.boards.filter((b) => b.stations.length > 0).map((b) => b.name),
       customPromptBoards: state.boards.filter((b) => b.promptTemplate !== DEFAULT_PROMPT_TEMPLATE).map((b) => b.name),
       boards: state.boards.length,
       tasks: state.tasks.length,
@@ -72,7 +73,11 @@ export function readBackup(file) {
   }
 }
 
-/** Turns Autopilot off on every board, so a restored file never starts agents by itself. */
+/**
+ * Turns Autopilot, the factory loop and stations off on every board, so a restored file never
+ * starts agents by itself. The stations stay; saving the board's settings turns them on again.
+ */
 export function withAutopilotOff(state) {
-  return { ...state, boards: state.boards.map((b) => ({ ...b, autopilot: false })) }
+  const off = { askPr: false, fixCi: false, rebase: false }
+  return { ...state, boards: state.boards.map((b) => ({ ...b, autopilot: false, loop: off, stationsOn: false })) }
 }

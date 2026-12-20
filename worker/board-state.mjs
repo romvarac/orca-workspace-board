@@ -74,6 +74,24 @@ function cleanColumns(columns) {
   return out.length ? out : FACTORY_COLUMNS.map((c) => ({ ...c }))
 }
 
+export const STATIONS_MAX = 10
+export const STATION_PROMPT_MAX = 2000
+
+/** Stations a board may keep: a known column and agent, a prompt of 1-2000 characters, at most 10. */
+function cleanStations(stations, columns, existing) {
+  if (!Array.isArray(stations)) return []
+  const out = []
+  for (const s of stations) {
+    const prompt = typeof s?.prompt === 'string' ? s.prompt.trim() : ''
+    if (!columns.some((c) => c.id === s?.col) || !START_AGENTS.includes(s?.agent)) continue
+    if (prompt.length < 1 || prompt.length > STATION_PROMPT_MAX) continue
+    // `since` is when this station was saved: only cards that enter the column after it get a run.
+    const same = (existing ?? []).find((e) => e?.col === s.col && e.agent === s.agent && e.prompt === prompt && Number.isFinite(e.since) && e.since >= 0)
+    out.push({ col: s.col, agent: s.agent, prompt, since: same ? same.since : Date.now() })
+  }
+  return out.slice(0, STATIONS_MAX)
+}
+
 function cleanSource(source) {
   const kind = source?.kind
   if (kind === 'prefix') return { kind, prefix: cleanText(source.prefix, 100) }
@@ -91,11 +109,19 @@ function cleanSource(source) {
 export const ARCHIVE_DEFAULT_DAYS = 14
 
 export function makeBoard(input, existing) {
+  const columns = cleanColumns(input?.columns)
+  const automationPaused = input?.automationPaused === true
+  // A restore turns stations off; saving the board settings turns them on again.
+  const stationsOn = (input?.stationsOn ?? existing?.stationsOn ?? true) !== false
+  const stations = cleanStations(input?.stations, columns, existing?.stations)
+  // Waking up (unpaused, or stations back on) stamps every station now, so cards that entered a
+  // column while it slept do not all start their agents at once.
+  const waking = (existing?.automationPaused === true && !automationPaused) || (existing?.stationsOn === false && stationsOn)
   return {
     id: existing?.id ?? newId('board'),
     name: cleanText(input?.name, NAME_MAX) || 'Untitled board',
     source: cleanSource(input?.source),
-    columns: cleanColumns(input?.columns),
+    columns,
     autoReview: input?.autoReview !== false,
     autoStart: input?.autoStart !== false,
     autoDone: input?.autoDone !== false,
@@ -117,7 +143,11 @@ export function makeBoard(input, existing) {
     // A card at or over this many tokens gets no automatic action; 0 means no budget.
     cardTokenBudget: Number.isInteger(input?.cardTokenBudget) && input.cardTokenBudget > 0 ? input.cardTokenBudget : 0,
     // The master switch: while on, nothing automatic runs on this board, and the settings are kept.
-    automationPaused: input?.automationPaused === true,
+    automationPaused,
+    // A column names an agent and a prompt; a card entering it starts that agent. See worker/stations.mjs.
+    stations: waking ? stations.map((s) => ({ ...s, since: Date.now() })) : stations,
+    stationsOn,
+    stationSeen: existing?.stationSeen ?? {},
     // Asked to review each new pull or merge request of this board's workspaces.
     reviewers: cleanReviewers(input?.reviewers),
     reviewersAsked: existing?.reviewersAsked ?? {},
@@ -158,6 +188,7 @@ export function normalizeState(raw) {
     loopTries: b.loopTries && typeof b.loopTries === 'object' ? b.loopTries : {},
     loopDay: typeof b.loopDay === 'string' ? b.loopDay : '',
     loopCount: Number.isInteger(b.loopCount) && b.loopCount >= 0 ? b.loopCount : 0,
+    stationSeen: b.stationSeen && typeof b.stationSeen === 'object' ? b.stationSeen : {},
     stationTerminals: b.stationTerminals && typeof b.stationTerminals === 'object' ? b.stationTerminals : {},
     placedAt: b.placedAt && typeof b.placedAt === 'object' ? b.placedAt : {},
     reviewersAsked: b.reviewersAsked && typeof b.reviewersAsked === 'object' ? b.reviewersAsked : {},
@@ -437,7 +468,7 @@ export function pruneGone(state, workspaces) {
   const keep = new Set([...workspaces.map((w) => w.id), ...Object.keys(state.lastSeen ?? {})])
   let changed = false
   for (const board of state.boards) {
-    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.devSeen, board.loopSeen, board.loopTries, board.stationTerminals, board.placedAt, board.reviewersAsked]) {
+    for (const map of [board.place, board.autoAt, board.startAt, board.mergedSeen, board.devSeen, board.stationSeen, board.loopSeen, board.loopTries, board.stationTerminals, board.placedAt, board.reviewersAsked]) {
       for (const id of Object.keys(map)) {
         if (!keep.has(id)) {
           delete map[id]

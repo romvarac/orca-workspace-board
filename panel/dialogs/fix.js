@@ -1,12 +1,33 @@
 // Fix it: the dialog that restarts an agent with review comments and failing checks.
 import { $, el, request, showError, store, START_TIMEOUT_MS, ui } from '../ui.js'
 import { closable } from '../overlay.js'
+import { CONFLICT_LABELS } from '../../worker/loop.mjs'
+import { belongsTo } from '../../worker/board-state.mjs'
 import { buildFixPrompt, cleanAuthor, cleanBody, cleanPath, makeMarker } from '../../worker/fix-prompt.mjs'
 
 // Fix it: start the agent again in a workspace with what reviewers and CI said.
 const FIX_LABELS = new Set(['Changes requested', 'Open threads', 'Conflicts'])
 export const needsFix = (pr) => pr?.state === 'OPEN' && (pr.checks === 'failing' || FIX_LABELS.has(pr.label))
 export const canFix = (ws) => !ws.hostId || ws.hostId === 'local'
+export const needsRebase = (pr) => pr?.state === 'OPEN' && CONFLICT_LABELS.has(pr.label)
+
+// Rebase it: one click with the board's agent, else the one Fix it starts with.
+// Workspaces with a rebase.start request in flight: a second click must not start a second agent.
+export const rebasing = new Set()
+export async function rebaseIt(ws) {
+  if (rebasing.has(ws.id)) return
+  rebasing.add(ws.id)
+  const agent = ui.data.boards.find((b) => belongsTo(b, ws))?.defaultAgent || store.get('startAgent') || 'claude'
+  try {
+    await request('rebase.start', { workspaceId: ws.id, agent }, START_TIMEOUT_MS)
+    showError(null)
+    await ui.load()
+  } catch (error) {
+    showError(error)
+  } finally {
+    rebasing.delete(ws.id)
+  }
+}
 let fixing = null
 let fixFeedback = null
 let fixPicks = new Set()

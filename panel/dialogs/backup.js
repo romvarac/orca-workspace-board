@@ -60,6 +60,7 @@ $('bkFile').onchange = async () => {
   const when = s.exportedAt ? ` saved ${new Date(s.exportedAt).toLocaleString()}` : ''
   const warnings = [
     s.autopilotBoards.length ? `Autopilot was on for ${s.autopilotBoards.join(', ')}; it will be off after the restore.` : '',
+    s.stationBoards.length ? `${s.stationBoards.join(', ')} have stations; they stay off until you save the board's settings.` : '',
     s.customPromptBoards.length ? `Check the prompt template of ${s.customPromptBoards.join(', ')} before starting agents: it is not the default.` : ''
   ].filter(Boolean).join(' ')
   note(`Backup${when}: ${s.boards} boards, ${s.tasks} tasks, ${s.records} records, history for ${s.cardsWithHistory} cards. Restoring replaces everything on your boards now. ${warnings}`.trim())
