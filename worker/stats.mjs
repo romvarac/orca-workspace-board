@@ -1,4 +1,5 @@
-// A board's stats from card history: throughput, cycle time, time per column, Autopilot, tokens.
+// A board's stats from card history: throughput, cycle time, time per column, first-pass yield,
+// Autopilot, tokens.
 // Pure. History keeps 40 entries a card for 30 days, so these describe recent work.
 import { belongsTo, doneColumn } from './board-state.mjs'
 
@@ -44,6 +45,9 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
   let autopilotStarts = 0
   let autopilotFailures = 0
   let autopilotFinished = 0
+  // Cards finished lately, and how many of them never needed Fix it.
+  let recentFinished = 0
+  let recentClean = 0
 
   for (const id of ids) {
     const entries = (state.activity[id] ?? []).filter(onThisBoard)
@@ -64,6 +68,10 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
       const started = startEntry?.at ?? entries[0]?.at ?? null
       finished.push({ id, at: finishedAt, cycle: started && started < finishedAt ? finishedAt - started : null })
       if (byAutopilot && now - finishedAt <= RECENT_MS) autopilotFinished += 1
+      if (now - finishedAt <= RECENT_MS) {
+        recentFinished += 1
+        if (!entries.some((e) => e.kind === 'fix')) recentClean += 1
+      }
     }
 
     // Time in each column: from one move to the next, and for the last move up to now (or the
@@ -92,6 +100,7 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
     weeks,
     cycle: { median: median(recentCycles), average: average(recentCycles), count: recentCycles.length },
     columns: board.columns.filter((c) => c.id !== done).map((c) => ({ id: c.id, name: c.name, average: average(columnTime.get(c.id)), count: columnTime.get(c.id).length })),
+    firstPass: { clean: recentClean, finished: recentFinished },
     autopilot: { starts: autopilotStarts, failures: autopilotFailures, finished: autopilotFinished },
     tokens: { total: totalTokens, perFinished: finishedTokens.length ? Math.round(average(finishedTokens)) : null }
   }

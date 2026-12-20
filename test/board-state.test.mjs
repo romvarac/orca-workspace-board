@@ -806,6 +806,22 @@ test('stats count finished cards per week, cycle time, column time, Autopilot an
   assert.deepEqual(s.tokens, { total: 19000, perFinished: 8000 })
 })
 
+test('first-pass yield counts finished cards that never needed Fix it', () => {
+  const day = 86400000
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  const board = state.boards[0]
+  moveCard(state, board, 'clean', 'done', 'PR #1 merged', NOON - day)
+  addEntry(state, 'fixed', 'Fix it: claude restarted with the review feedback', NOON - 3 * day, 'fix')
+  moveCard(state, board, 'fixed', 'done', 'PR #2 merged', NOON - 2 * day)
+  // Still open: its Fix it does not count until it finishes.
+  addEntry(state, 'open', 'Fix it: claude restarted with the review feedback', NOON - day, 'fix')
+  moveCard(state, board, 'open', 'in-progress', 'Fix it', NOON - day)
+
+  const s = buildStats(state, board, [ws('clean', 'done'), ws('fixed', 'done'), ws('open', 'working')], NOON)
+
+  assert.deepEqual(s.firstPass, { clean: 1, finished: 2 })
+})
+
 test('stats of an empty board are zeros and blanks, not errors', () => {
   const state = normalizeState({ boards: [{ id: 'b', name: 'B' }] })
   const s = buildStats(state, state.boards[0], [], NOON)

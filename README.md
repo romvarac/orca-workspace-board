@@ -131,7 +131,8 @@ Or from a terminal, while Orca is running:
   one to jump to its board and open it. The box still filters the board you are on.
 - **Quick filters**: needs you, CI failing, no PR yet, stuck, blocked, high priority.
 - **Standup**: a short summary of the last day, 3 days or week, ready to paste.
-- **Stats**: cards finished per week, cycle time, time in each column, Autopilot results and tokens.
+- **Stats**: cards finished per week, cycle time, time in each column, how many finished without
+  Fix it (first pass), Autopilot results and tokens.
 - **Notifications** when an agent needs you, CI fails, or a request is approved or merged. Turn
   each on or off in **Settings → Plugins → Workspace Board**.
 - **Status bar** count, such as `1 needs you · 2 CI failing`. Click it to jump there.

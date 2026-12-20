@@ -1,4 +1,5 @@
-// The Stats dialog: a board's throughput, cycle time, time per column, Autopilot and tokens.
+// The Stats dialog: a board's throughput, cycle time, time per column, first-pass yield, Autopilot
+// and tokens.
 import { $, el, request, showError, ui } from '../ui.js'
 import { closable } from '../overlay.js'
 import { formatTokens } from '../../worker/usage.mjs'
@@ -47,6 +48,11 @@ function draw(s) {
 
   body.append(el('h3', null, 'Average time in each column'))
   body.append(bars(s.columns.map((c) => ({ name: c.name, value: c.average ?? 0, label: c.count ? formatDuration(c.average) : '–' }))))
+
+  body.append(el('h3', null, 'First pass, last 30 days'))
+  body.append(el('p', null, s.firstPass.finished
+    ? `${s.firstPass.clean} of ${s.firstPass.finished} finished without Fix it.`
+    : 'Nothing finished yet.'))
 
   body.append(el('h3', null, 'Autopilot, last 30 days'))
   body.append(el('p', null, `${s.autopilot.starts} started, ${s.autopilot.finished} of those finished, ${s.autopilot.failures} could not start.`))
