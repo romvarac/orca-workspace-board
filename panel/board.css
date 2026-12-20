@@ -252,3 +252,5 @@ form.dialog > .actions { position: sticky; bottom: 0; margin: 4px -16px -16px; p
 .feature-actions { position: absolute; top: 30px; right: 0; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--orca-popover, #17171b); border: 1px solid var(--border); border-radius: 8px; }
 #rOrder { margin: 0; padding-left: 20px; }
 #rResult { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.handoff p { margin: 4px 0; }
+.handoff ul { margin: 0 0 4px; padding-left: 18px; }

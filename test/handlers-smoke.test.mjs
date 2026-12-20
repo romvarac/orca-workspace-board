@@ -55,6 +55,7 @@ test('every panel request runs without a missing name or method', async () => {
     ['fix.start', { workspaceId: 'w1', agent: 'claude', prompt: 'p' }],
     ['rebase.start', { workspaceId: 'w1', agent: 'claude' }],
     ['review.merge', { workspaceId: 'w1', method: 'squash' }],
+    ['revert.start', { workspaceId: 'w1', agent: 'claude' }],
     ['task.start', { taskId: 't', boardId: 'b', projectId: 'p1', agent: 'claude', name: 'n' }],
     ['feature.create', { boardId: 'b', name: 'F', contract: 'c', projectIds: ['p1', 'p1'] }],
     ['feature.update', { featureId: 'none', name: 'F', contract: 'c' }],

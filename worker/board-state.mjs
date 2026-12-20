@@ -50,6 +50,7 @@ export function defaultState() {
     templates: [],
     cardMeta: {},
     devStatus: {},
+    mergeWatches: {},
     features: []
   }
 }
@@ -249,7 +250,14 @@ export function normalizeState(raw) {
       if (dev && typeof dev === 'object' && !Array.isArray(dev)) devStatus[id] = dev
     }
   }
-  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates), cardMeta: cleanCardMeta(raw.cardMeta), devStatus, features: cleanFeatures(raw.features, ids) }
+  // The watch of the default branch after a merge from the board, per workspace (merge-watch.mjs).
+  const mergeWatches = {}
+  if (raw.mergeWatches && typeof raw.mergeWatches === 'object') {
+    for (const [id, watch] of Object.entries(raw.mergeWatches)) {
+      if (watch && typeof watch === 'object' && !Array.isArray(watch)) mergeWatches[id] = watch
+    }
+  }
+  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates), cardMeta: cleanCardMeta(raw.cardMeta), devStatus, mergeWatches, features: cleanFeatures(raw.features, ids) }
 }
 
 export const MAX_SESSION_LINKS = 500
@@ -487,10 +495,12 @@ export function pruneGone(state, workspaces) {
       changed = true
     }
   }
-  for (const id of Object.keys(state.devStatus ?? {})) {
-    if (!keep.has(id)) {
-      delete state.devStatus[id]
-      changed = true
+  for (const map of [state.devStatus ?? {}, state.mergeWatches ?? {}]) {
+    for (const id of Object.keys(map)) {
+      if (!keep.has(id)) {
+        delete map[id]
+        changed = true
+      }
     }
   }
   // A member is a task id until it starts, so tasks count as present too.

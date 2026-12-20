@@ -2,6 +2,7 @@
 // roll-up of how far the whole group is. Pure; membership is keyed by card id (task id, then
 // workspace id once the task starts).
 import { belongsTo, columnFor, doneColumn } from './board-state.mjs'
+import { HANDOFF_REQUEST } from './handoff.mjs'
 import { mergeEligibility } from './merge-rules.mjs'
 
 export const FEATURE_MEMBERS_MIN = 2
@@ -135,5 +136,5 @@ export function planMerge(order, prs) {
 export function featurePrompt(basePrompt, feature, siblings) {
   const contract = feature.contract ? `\n\n## Shared contract (all repos in this feature)\n${feature.contract}` : ''
   const lines = siblings.map((s) => (s.branch ? `- ${s.project} (branch ${s.branch})` : `- ${s.project}`))
-  return `${basePrompt}${contract}\n\n## Sibling repos\n${lines.join('\n')}`
+  return `${basePrompt}${contract}\n\n## Sibling repos\n${lines.join('\n')}\n\n${HANDOFF_REQUEST}`
 }

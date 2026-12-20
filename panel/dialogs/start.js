@@ -9,8 +9,8 @@ import { featurePrompt } from '../../worker/features.mjs'
 // A feature member's prompt also carries the shared contract and the other repos, as Start all
 // gives it. Each sibling is named by its project (and branch once it is a workspace).
 function memberPrompt(b, t, feature, projects) {
-  const base = fillPrompt(b.promptTemplate, t)
-  if (!feature) return base
+  if (!feature) return fillPrompt(b.promptTemplate, t)
+  const base = fillPrompt(b.promptTemplate, t, { handoff: false })
   const siblings = feature.members.filter((id) => id !== t.id).map((id) => {
     const ws = ui.data.workspaces.find((w) => w.id === id)
     if (ws) return { project: ws.project ?? id, branch: ws.branch ?? null }

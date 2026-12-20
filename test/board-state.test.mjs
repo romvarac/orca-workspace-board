@@ -153,11 +153,18 @@ test('moves a card to Done when its pull request merges, once per PR', () => {
 
 test('reads a PR from gh output', () => {
   const pr = toPr({ number: 12, state: 'OPEN', isDraft: false, reviewDecision: 'CHANGES_REQUESTED', url: 'https://github.com/o/r/pull/12', statusCheckRollup: [] })
-  assert.deepEqual(pr, { kind: 'PR', number: 12, state: 'OPEN', label: 'Changes requested', url: 'https://github.com/o/r/pull/12', checks: 'none' })
+  assert.deepEqual(pr, { kind: 'PR', number: 12, state: 'OPEN', label: 'Changes requested', url: 'https://github.com/o/r/pull/12', checks: 'none', handoff: null })
   assert.equal(toPr({ number: 3, state: 'MERGED', isDraft: true }).label, 'Merged')
   assert.equal(toPr({ number: 4, state: 'OPEN', isDraft: true }).label, 'Draft')
   assert.equal(toPr({ number: 5, state: 'OPEN', url: 'javascript:alert(1)' }).url, null)
   assert.equal(toPr({}), null)
+})
+
+test('a request carries the agent handoff from its description', () => {
+  const body = '## Agent handoff\nConfident: no\nReason: slow'
+  assert.deepEqual(toPr({ number: 1, state: 'OPEN', body }).handoff, { confident: false, reason: 'slow', assumptions: [] })
+  assert.deepEqual(toMr({ iid: 2, state: 'opened', description: body }).handoff, { confident: false, reason: 'slow', assumptions: [] })
+  assert.equal(toMr({ iid: 3, state: 'opened' }).handoff, null)
 })
 
 test('sums up CI checks', () => {
@@ -179,7 +186,7 @@ test('checks only local worktrees with a branch', () => {
 
 test('reads a GitLab merge request', () => {
   const open = toMr({ iid: 42, state: 'opened', draft: false, detailed_merge_status: 'not_approved', web_url: 'https://gitlab.example.com/g/r/-/merge_requests/42', head_pipeline: { status: 'failed' } })
-  assert.deepEqual(open, { kind: 'MR', number: 42, state: 'OPEN', label: 'Approval required', url: 'https://gitlab.example.com/g/r/-/merge_requests/42', checks: 'failing' })
+  assert.deepEqual(open, { kind: 'MR', number: 42, state: 'OPEN', label: 'Approval required', url: 'https://gitlab.example.com/g/r/-/merge_requests/42', checks: 'failing', handoff: null })
   assert.equal(toMr({ iid: 1, state: 'merged' }).state, 'MERGED')
   assert.equal(toMr({ iid: 2, state: 'closed' }).label, 'Closed')
   assert.equal(toMr({ iid: 3, state: 'opened', draft: true }).label, 'Draft')
@@ -215,6 +222,7 @@ test('reads the host from every remote form', () => {
 })
 
 import { DEFAULT_PROMPT_TEMPLATE, cleanChecklist, fillPrompt, readiness } from '../worker/task-details.mjs'
+import { HANDOFF_REQUEST } from '../worker/handoff.mjs'
 
 test('a task is ready once it has a description and acceptance criteria', () => {
   assert.deepEqual(readiness({ title: 'x' }), { ready: false, missing: ['description', 'acceptance criteria'] })
@@ -240,12 +248,15 @@ test('fills the prompt template and drops empty sections with their heading', ()
     'Steps to follow:',
     '- [x] Write tests\n- [ ] Add form',
     '',
-    'Work in this workspace, run the tests, then commit and open a pull request.'
+    'Work in this workspace, run the tests, then commit and open a pull request.',
+    '',
+    HANDOFF_REQUEST
   ].join('\n'))
 
   assert.equal(fillPrompt(DEFAULT_PROMPT_TEMPLATE, { title: 'Only a title' }),
-    'Task: Only a title\n\nWork in this workspace, run the tests, then commit and open a pull request.')
-  assert.equal(fillPrompt('Do {title} now {unknown}', { title: 'x' }), 'Do x now {unknown}')
+    `Task: Only a title\n\nWork in this workspace, run the tests, then commit and open a pull request.\n\n${HANDOFF_REQUEST}`)
+  assert.equal(fillPrompt('Do {title} now {unknown}', { title: 'x' }), `Do x now {unknown}\n\n${HANDOFF_REQUEST}`)
+  assert.equal(fillPrompt('Do {title}', { title: 'x' }, { handoff: false }), 'Do x')
   assert.equal(fillPrompt('', { title: 'x' }).startsWith('Task: x'), true)
 })
 
@@ -565,8 +576,8 @@ import { mergeCommand, mergeEligibility } from '../worker/merge.mjs'
 
 test('only approved requests without failing or running CI can be merged', () => {
   const pr = (label, checks = 'passing', state = 'OPEN') => ({ kind: 'PR', number: 7, state, label, checks })
-  assert.deepEqual(mergeEligibility(pr('Approved')), { ok: true, reason: '' })
-  assert.deepEqual(mergeEligibility(pr('Ready to merge', 'none')), { ok: true, reason: '' })
+  assert.deepEqual(mergeEligibility(pr('Approved')), { ok: true, reason: '', reasons: [] })
+  assert.deepEqual(mergeEligibility(pr('Ready to merge', 'none')), { ok: true, reason: '', reasons: [] })
   assert.equal(mergeEligibility(pr('Approved', 'failing')).reason, 'CI is failing')
   assert.equal(mergeEligibility(pr('Approved', 'running')).reason, 'CI is still running')
   assert.match(mergeEligibility(pr('Review required')).reason, /not approved/)
@@ -659,6 +670,15 @@ test('the attention list gathers what waits on you, most urgent first', () => {
   ])
   assert.equal(items.find((i) => i.id === 'stuck').reasons[0].label, 'Testing for 5 days')
   assert.deepEqual(attentionItems({ boards: state.boards, tasks: [], workspaces: [ws('calm', 'working')] }, NOON), [])
+})
+
+test('an open request whose agent is not confident needs attention', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  const withHandoff = (confident) => ({ ...ws('w', 'done'), hostId: 'local', pr: { kind: 'PR', number: 3, state: 'OPEN', label: 'Open', checks: 'passing', handoff: { confident, reason: 'x', assumptions: [] } } })
+  const [item] = attentionItems({ ...state, workspaces: [withHandoff(false)] }, NOON)
+  assert.deepEqual(item.reasons, [{ key: 'not-confident', label: 'Agent not confident', action: 'open' }])
+  assert.deepEqual(attentionItems({ ...state, workspaces: [withHandoff(true)] }, NOON), [])
+  assert.deepEqual(attentionItems({ ...state, workspaces: [withHandoff(null)] }, NOON), [])
 })
 
 const devAt = (state, since) => ({ branch: 'shop-dev', state, newCommits: 0, since, problem: '', candidates: [] })
@@ -1251,4 +1271,39 @@ test('a merged card that sat in Done long enough reminds you to remove its works
   assert.deepEqual(cleanup(8, 7, 'OPEN'), [])
   assert.equal(normalizeState({ boards: [{ id: 'b', cleanupDays: 99 }], tasks: [] }).boards[0].cleanupDays, 60)
   assert.equal(normalizeState({ boards: [{ id: 'b' }], tasks: [] }).boards[0].cleanupDays, 7)
+})
+
+test('a red default branch after a merge needs attention, ranked right after an agent waiting', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  const watch = (s) => ({ number: 12, kind: 'PR', method: 'squash', sha: 'a'.repeat(40), at: NOON, checkedAt: NOON, state: s })
+  const merged = { kind: 'PR', number: 12, state: 'MERGED', label: 'Merged', checks: 'none', handoff: null }
+  const workspaces = [
+    { ...ws('red-main', 'done'), hostId: 'local', pr: merged, watch: watch('red') },
+    { ...ws('waiting', 'permission'), hostId: 'local', pr: null },
+    { ...ws('ci', 'done'), hostId: 'local', pr: { kind: 'PR', number: 2, state: 'OPEN', label: 'Open', checks: 'failing' } }
+  ]
+  const items = attentionItems({ ...state, workspaces }, NOON)
+  assert.deepEqual(items.map((i) => i.id), ['waiting', 'red-main', 'ci'])
+  assert.deepEqual(items[1].reasons, [{ key: 'main-red', label: 'Default branch red after PR #12', action: 'revert' }])
+  for (const quiet of ['red-before', 'green', 'expired', 'watching']) {
+    assert.deepEqual(attentionItems({ ...state, workspaces: [{ ...ws('m', 'done'), hostId: 'local', pr: merged, watch: watch(quiet) }] }, NOON), [])
+  }
+})
+
+test('a merge watch is kept across restarts and dropped with its workspace', () => {
+  const watch = { number: 1, kind: 'MR', method: 'merge', sha: null, at: 1, checkedAt: 1, state: 'watching' }
+  const state = normalizeState({ boards: [{ id: 'b', name: 'B' }], mergeWatches: { a: watch, bad: 'x' } })
+  assert.deepEqual(state.mergeWatches, { a: watch })
+  pruneGone(state, [])
+  assert.deepEqual(state.mergeWatches, {})
+})
+
+test('stats count red merges and reverts of the last 30 days', () => {
+  const state = normalizeState({ boards: [{ id: 'b', name: 'Team' }] })
+  addEntry(state, 'w', 'Default branch red after PR #12', NOON - 86400000, 'watch')
+  addEntry(state, 'w', 'Default branch green after PR #11', NOON - 86400000, 'watch')
+  addEntry(state, 'w', 'Revert started in a new workspace', NOON - 86400000, 'revert-click')
+  addEntry(state, 'w', 'Default branch red after PR #3', NOON - 40 * 86400000, 'watch')
+  const s = buildStats(state, state.boards[0], [ws('w', 'done')], NOON)
+  assert.deepEqual(s.merge, { red: 1, reverted: 1 })
 })

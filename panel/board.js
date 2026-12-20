@@ -286,6 +286,13 @@ import { clearFeatureFilter, featureFilter, openNewFeature, renderFeatureStrip }
     return row
   }
 
+  // The default branch after a merge from the board (worker/merge-watch.mjs); none once it is quiet.
+  function watchRow(watch) {
+    const lines = { watching: ['watching main', 'dev'], green: ['main ✓', 'dev on'], red: ['main red', 'deploy-failed'] }
+    const line = lines[watch?.state]
+    return line ? el('div', `row ${line[1]}`, line[0]) : null
+  }
+
   // How long a card has sat in its column; middle columns turn amber after a day, red after three.
   const DAY_MS = 86400000
   function inColumn(b, colIndex, since) {
@@ -439,7 +446,8 @@ import { clearFeatureFilter, featureFilter, openNewFeature, renderFeatureStrip }
     const prLine = ws.pr ? prRow(ws.pr) : null
     const devLine = devRow(ws.dev)
     const deployLine = deployRow(ws.deploy)
-    card.append(...[top, meta, row, prLine, devLine, deployLine, acts].filter(Boolean))
+    const watchLine = watchRow(ws.watch)
+    card.append(...[top, meta, row, prLine, devLine, deployLine, watchLine, acts].filter(Boolean))
     // Clicking a card opens its drawer; buttons on the card stop the click before it gets here.
     card.onclick = () => openDrawer(ws)
     card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) openDrawer(ws) }

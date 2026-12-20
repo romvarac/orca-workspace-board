@@ -2,8 +2,9 @@
 // `gh` sign-in. Only for workspaces on this machine: gh needs the worktree's folder.
 import { findTool, run, toolError } from './cli.mjs'
 import { readDefaultBranch } from './default-branch.mjs'
+import { parseHandoff } from './handoff.mjs'
 
-const GH_FIELDS = 'number,state,isDraft,reviewDecision,url,statusCheckRollup'
+const GH_FIELDS = 'number,state,isDraft,reviewDecision,url,statusCheckRollup,body'
 const WSL_PREFIXES = ['\\\\wsl.localhost\\', '\\\\wsl$\\', '//wsl.localhost/']
 
 const FAILED = new Set(['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'])
@@ -45,7 +46,7 @@ export function toPr(raw) {
   else if (review === 'CHANGES_REQUESTED') label = 'Changes requested'
   else if (review === 'REVIEW_REQUIRED') label = 'Review required'
   const url = typeof raw.url === 'string' && raw.url.startsWith('https://') ? raw.url : null
-  return { kind: 'PR', number: raw.number, state, label, url, checks: state === 'OPEN' ? summarizeChecks(raw.statusCheckRollup) : 'none' }
+  return { kind: 'PR', number: raw.number, state, label, url, checks: state === 'OPEN' ? summarizeChecks(raw.statusCheckRollup) : 'none', handoff: parseHandoff(raw.body) }
 }
 
 /** The newest PR (list is newest first) from this repo that targets the default branch, or null. */

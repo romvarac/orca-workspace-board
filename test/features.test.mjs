@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanFeatures, featurePrompt, featureOf, handOverFeature, mergeOrder, planFeatureTasks, planMerge, rollup } from '../worker/features.mjs'
+import { HANDOFF_REQUEST } from '../worker/handoff.mjs'
 import { makeBoard, normalizeState, pruneGone } from '../worker/board-state.mjs'
 
 const feature = (members, extra = {}) => ({ id: 'f1', boardId: 'b1', name: 'Order tracking', contract: '', members, createdAt: 1, ...extra })
@@ -146,12 +147,12 @@ test('normalizeState keeps a task projectId and drops a bad one', () => {
 
 test('featurePrompt appends the contract and lists each sibling with its branch when known', () => {
   const out = featurePrompt('Do the work', feature(['a', 'b'], { contract: 'POST /orders returns 201' }), [{ project: 'web', branch: 'feat/web' }, { project: 'api', branch: null }])
-  assert.equal(out, 'Do the work\n\n## Shared contract (all repos in this feature)\nPOST /orders returns 201\n\n## Sibling repos\n- web (branch feat/web)\n- api')
+  assert.equal(out, 'Do the work\n\n## Shared contract (all repos in this feature)\nPOST /orders returns 201\n\n## Sibling repos\n- web (branch feat/web)\n- api\n\n' + HANDOFF_REQUEST)
 })
 
 test('featurePrompt leaves out the contract section when the contract is empty', () => {
   const out = featurePrompt('Do the work', feature(['a', 'b']), [{ project: 'web', branch: null }])
-  assert.equal(out, 'Do the work\n\n## Sibling repos\n- web')
+  assert.equal(out, 'Do the work\n\n## Sibling repos\n- web\n\n' + HANDOFF_REQUEST)
 })
 
 const openPr = (extra = {}) => ({ state: 'OPEN', label: 'Approved', checks: 'passing', number: 1, ...extra })

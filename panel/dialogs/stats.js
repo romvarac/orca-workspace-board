@@ -58,6 +58,7 @@ function draw(s) {
     ? `Human touches: ${String(Math.round(s.touches.average * 10) / 10)} per finished card`
     : 'Human touches: nothing finished yet'))
   body.append(el('p', null, `Automatic actions, last 30 days: ${s.loop.actions}`))
+  body.append(el('p', null, `Default branch red after a merge, last 30 days: ${s.merge.red} (reverted: ${s.merge.reverted})`))
 
   body.append(el('h3', null, 'Autopilot, last 30 days'))
   body.append(el('p', null, `${s.autopilot.starts} started, ${s.autopilot.finished} of those finished, ${s.autopilot.failures} could not start.`))

@@ -20,6 +20,7 @@ Each plan ships working software on its own. Plan details live in their own file
 | 1. Dev and prod branches | A merge into a dev branch moved the card to Done and unblocked tasks waiting on it; work sitting on dev went unnoticed | Shipped in v0.23.0 | `2026-12-20-dev-prod-environments.md` |
 | 3. Factory loop | Removes the remaining clicks between "agent finished" and "ready for review" | Built (on master, 5cb2de9; not yet released) | `2026-12-20-factory-loop.md` |
 | 2. Multi-repo features | One change across several repos has no shared view and no merge order | Built (branch feat/multi-repo-features) | `2026-12-20-multi-repo-features.md` |
+| 4. Trusted merge | A person merges without knowing what the agent assumed, and a merge that breaks the default branch goes unnoticed. Merging by itself was decided against (2026-12-21) | Built (branch feat/trusted-merge) | `2026-12-21-trusted-merge.md` |
 
 **Order after Phase 0** (decided by its numbers, not by plan number):
 - first-pass yield under about 70%, or a person clicks Fix it / Ask for PR on most cards → Plan 3

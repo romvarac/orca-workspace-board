@@ -1,5 +1,5 @@
 // A board's stats from card history: throughput, cycle time, time per column, first-pass yield,
-// Autopilot, human touches, automatic actions, tokens.
+// Autopilot, human touches, automatic actions, red merges and reverts, tokens.
 // Pure. History keeps 40 entries a card for 30 days, so these describe recent work.
 import { belongsTo, doneColumn } from './board-state.mjs'
 
@@ -53,6 +53,8 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
   let recentClean = 0
   const touchCounts = [] // human touches of each card finished lately
   let loopActions = 0
+  let redMerges = 0
+  let reverts = 0
 
   for (const id of ids) {
     const entries = (state.activity[id] ?? []).filter(onThisBoard)
@@ -68,6 +70,8 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
       if (e.kind === 'started' && /^Started by Autopilot/.test(e.text)) autopilotStarts += 1
       if (e.kind === 'autopilot-failed') autopilotFailures += 1
       if (LOOP_KINDS.has(e.kind)) loopActions += 1
+      if (e.kind === 'watch' && e.text.startsWith('Default branch red after')) redMerges += 1
+      if (e.kind === 'revert-click') reverts += 1
     }
 
     if (finishedAt) {
@@ -110,6 +114,7 @@ export function buildStats(state, board, workspaces, now = Date.now()) {
     firstPass: { clean: recentClean, finished: recentFinished },
     touches: { average: average(touchCounts), finished: touchCounts.length },
     loop: { actions: loopActions },
+    merge: { red: redMerges, reverted: reverts },
     autopilot: { starts: autopilotStarts, failures: autopilotFailures, finished: autopilotFinished },
     tokens: { total: totalTokens, perFinished: finishedTokens.length ? Math.round(average(finishedTokens)) : null }
   }

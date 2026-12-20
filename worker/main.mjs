@@ -31,6 +31,8 @@ import { DIGEST_LAST_KEY, buildDigest, digestIsDue } from './digest.mjs'
 const REFRESH_DEBOUNCE_MS = 400
 // The status bar keeps this worker running, so a light refresh keeps its counts current.
 const STATUS_REFRESH_MS = 60 * 1000
+// How often open merge watches are checked; each one reads CI at most every 5 minutes.
+const WATCH_TICK_MS = 60 * 1000
 // How often the worker checks whether the morning digest is due.
 const DIGEST_CHECK_MS = 5 * 60 * 1000
 // How often the worker checks whether today's automatic backup is taken.
@@ -103,7 +105,7 @@ export default async function activate(orca) {
   }
   const { announce } = installAnnounce(ctx)
   ctx.announce = announce
-  const { pollPrs, prChecked, requestReviewers, PR_POLL_MS } = installReview(ctx)
+  const { pollPrs, pollWatches, prChecked, requestReviewers, PR_POLL_MS } = installReview(ctx)
   ctx.pollPrs = pollPrs
   const { startTask, runAutopilot } = installStart(ctx)
   ctx.startTask = startTask
@@ -152,9 +154,9 @@ export default async function activate(orca) {
     void pollPrs()
     // History is fetched per card by the drawer; the whole log could pass the 1 MiB answer cap.
     // Dev status already rides on each workspace.
-    const { lastSeen, activity, devStatus, ...forPanel } = state
+    const { lastSeen, activity, devStatus, mergeWatches, ...forPanel } = state
     void refreshUsage()
-    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, deploy: ctx.deployCache.get(w.id)?.deploy ?? null, prChecked: prChecked(w), prReadAt: ctx.prCache.get(w.id)?.okAt ?? null, usage: ctx.usage.get(w.id) ?? null, silentSince: w.status?.state === 'working' ? ctx.silence.get(w.id)?.since ?? null : null }))
+    const withPr = workspaces.map((w) => ({ ...w, pr: ctx.prCache.get(w.id)?.pr ?? null, dev: ctx.devCache.get(w.id)?.dev ?? null, deploy: ctx.deployCache.get(w.id)?.deploy ?? null, watch: mergeWatches[w.id] ?? null, prChecked: prChecked(w), prReadAt: ctx.prCache.get(w.id)?.okAt ?? null, usage: ctx.usage.get(w.id) ?? null, silentSince: w.status?.state === 'working' ? ctx.silence.get(w.id)?.since ?? null : null }))
     void announce(withPr)
     void requestReviewers(withPr)
     void runAutopilot(workspaces, truncated)
@@ -183,6 +185,8 @@ export default async function activate(orca) {
   every(STATUS_REFRESH_MS, () => { void snapshot().catch((e) => orca.log(`status refresh failed: ${e.message}`)) })
   every(SILENCE_CHECK_MS, () => { void checkSilence().catch((e) => orca.log(`silence check failed: ${e.message}`)) })
   every(PR_POLL_MS, () => { void pollPrs().catch((e) => orca.log(`PR poll failed: ${e.message}`)) })
+  // Each watch reads at most every 5 minutes (merge-watch.mjs); checking each minute keeps that on time.
+  every(WATCH_TICK_MS, () => { void pollWatches().catch((e) => orca.log(`merge watch failed: ${e.message}`)) })
 
   // Agent and workspace changes: apply auto-review now (even with the panel closed), then tell
   // any open panel to redraw. Debounced because one agent turn sends several events.

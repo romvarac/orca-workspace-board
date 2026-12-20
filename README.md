@@ -136,6 +136,20 @@ projects. The board adds one task per repo, each set to its project, and groups 
 - **Reply**: when an agent needs you, type your answer on the board. It is sent to that
   workspace's terminal.
 - **Resume** a finished agent from the card drawer.
+- **Agent handoff**: every prompt the board writes (Start, Start all, Ask for PR) asks the agent to
+  end its request description with a short section:
+
+  ```
+  ## Agent handoff
+  Confident: yes
+  Reason: <one line; when no>
+  Assumptions:
+  - <one per line>
+  ```
+
+  The card drawer shows what the agent said and its assumptions. "Confident: no" puts the card in
+  Needs attention as "Agent not confident". The section is only shown, never put into a prompt.
+  The Start dialog shows the request as the prompt's last line; edit it out there if you like.
 - **Tokens per card**: how many tokens each card's agents used. Only sessions Orca linked to a
   workspace count.
 - **Link outside sessions**: agent sessions you ran outside Orca's workspaces can be linked to a
@@ -187,7 +201,8 @@ Limits to know about:
   restarts the agent to update the branch and resolve them. It uses the board's default agent,
   or the agent you last started.
 - **Merge**: when a request is approved and CI passes, merge it from the card (squash, merge
-  commit or rebase). You always confirm first.
+  commit or rebase). You always confirm first. If the request changed and can no longer merge,
+  the board says every reason, such as "It is still a draft; CI is failing".
 
 #### Dev and prod branches
 
@@ -221,6 +236,28 @@ The board follows both.
   to Done. Those cards stay there; drag them back.
 - **Nothing new to allow.** It uses the same `gh` or `glab` sign-in as the rest of this section,
   and nothing else.
+
+### After a merge
+
+When you merge from the board (Merge on a card, or Merge all on a feature) with squash or a merge
+commit, the board watches the default branch for an hour. Every 5 minutes it reads the CI of the
+merge commit, with your own `gh` or `glab` sign-in. The card shows `watching main`, then:
+
+- **`main ✓`**: CI passed on the merge commit.
+- **`main red`**: CI failed on it, while the commit before it was green. The card shows up first in
+  Needs attention as "Default branch red after PR #12", and you get a notification (the CI
+  notification setting turns it off). **Revert** adds a task "Revert PR #12" to the card's board
+  and starts it in a new workspace of the same project, with the board's default agent. The agent
+  reverts the merge commit on a new branch and opens a revert request; nothing is pushed to the
+  default branch. The merged card keeps its branch and request.
+- If the commit before the merge was already red, the card says so in its history and nothing
+  shows up in Needs attention: the merge did not cause it.
+- No CI result within the hour, or no CI at all: the watch ends quietly.
+
+A rebase merge is not watched: its last commit is the request's own, so the board cannot tell
+what the merge changed, and one revert would not undo it. Stats shows how many merges turned the
+default branch red in the last 30 days, and how many you reverted. Many repos run no CI on the
+default branch; for those the watch simply ends after an hour.
 
 ### Deployed, not just merged
 
@@ -371,6 +408,7 @@ reviewers, merges, branch status (dev) and deployment status. It sends nothing a
 | Adds recurring tasks | a template repeats on that day (it adds a task; it does not start an agent unless Autopilot is on) |
 | Keeps daily backups | once a day, in its own storage |
 | Shows the morning digest | you set a digest time; once a day |
+| Reads CI on the default branch | for an hour after you merged from the board with squash or a merge commit; at most every 5 minutes; it only reads |
 
 ### Things that need your confirmation
 
@@ -381,6 +419,8 @@ reviewers, merges, branch status (dev) and deployment status. It sends nothing a
   - only comments from people who can write to the repo are included by default;
   - quoted text is marked as information, not instructions, for the agent;
   - nothing runs until you read the prompt and press **Start**.
+- **Revert**: starts an agent only when you press it, in a new workspace; the agent opens a
+  revert request for you to review and merge. The board pushes nothing to the default branch.
 - **Restore from a file**: a backup file may come from someone else, so Autopilot is always
   off after a restore, and so are the factory loop and stations. The preview names boards with a
   custom prompt template, boards with stations, and boards whose features have a shared contract

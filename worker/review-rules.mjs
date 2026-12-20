@@ -1,6 +1,7 @@
 // Rules about pull and merge requests that the panel and the worker share: when a card is missing
 // its request, and asking reviewers for one. Pure.
 import { belongsTo } from './board-state.mjs'
+import { HANDOFF_REQUEST } from './handoff.mjs'
 
 // Branches a workspace may sit on without any wish for a pull request.
 const DEFAULT_BRANCHES = new Set(['main', 'master', 'develop', 'dev', 'trunk'])
@@ -8,7 +9,7 @@ const USERNAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,38}(\/[A-Za-z0-9._-]{1,100})?$/
 export const MAX_REVIEWERS = 10
 
 export const ASK_FOR_PR_TEXT =
-  'Please push this branch and open a pull request (merge request on GitLab) for it into the default branch, with a clear title and a description of what changed and how it was tested.'
+  `Please push this branch and open a pull request (merge request on GitLab) for it into the default branch, with a clear title and a description of what changed and how it was tested. ${HANDOFF_REQUEST}`
 
 /**
  * Whether a workspace card should say "No PR yet": its request status was checked (`prChecked`)
