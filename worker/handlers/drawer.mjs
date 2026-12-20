@@ -3,6 +3,7 @@
 import { normalizeState, STORE_KEY } from '../board-state.mjs'
 import { addEntry } from '../activity.mjs'
 import { RESUMABLE } from '../agents.mjs'
+import { agentsOf as agentsIn } from './agent-host.mjs'
 
 export function installDrawer(ctx) {
   const { orca, withState } = ctx
@@ -13,15 +14,7 @@ export function installDrawer(ctx) {
   const AGENT_ORDER = { blocked: 0, waiting: 1, working: 2, done: 3 }
 
   const terminalsOf = async (workspaceId) => (await orca.host.call('terminal.list', { workspaceId })).terminals
-  async function agentsOf(workspaceId) {
-    // `workspaceId` on agents.list arrived in host API 1.10; older Orca shows no agent list.
-    if (!orca.host.has('agents.list') || (orca.api?.minor ?? 0) < 10) return []
-    try {
-      return (await orca.host.call('agents.list', { workspaceId })).agents
-    } catch {
-      return []
-    }
-  }
+  const agentsOf = (workspaceId) => agentsIn(orca, workspaceId)
   async function terminalOf(workspaceId, terminalId) {
     const terminals = await terminalsOf(workspaceId)
     if (!terminals.some((t) => t.id === terminalId)) {

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LOOP_FIX_MAX, REBASE_PROMPT, ciFixPrompt, gaveUp, loopActions, markDone } from '../worker/loop.mjs'
+import { installLoop } from '../worker/handlers/loop.mjs'
 import { makeBoard, normalizeState, pruneGone } from '../worker/board-state.mjs'
 
 const finishOk = (at) => new Map([['a', { outcome: 'success', at, terminalId: 't1' }]])
@@ -95,4 +96,46 @@ test('the automatic CI fix prompt carries check names and never comments', () =>
 })
 test('the rebase prompt names the default branch, not dev', () => {
   assert.match(REBASE_PROMPT, /default branch/)
+})
+
+// A plain-object stand-in for the worker's host, storage and write queue.
+function stubLoop({ agents, terminals = [{ id: 't1' }], loop }) {
+  const state = { boards: [board(loop)], tasks: [], activity: {} }
+  const calls = []
+  const orca = {
+    api: { minor: 10 },
+    log: () => {},
+    host: {
+      has: () => true,
+      call: async (method, params) => {
+        calls.push([method, params])
+        if (method === 'agents.list') return { agents }
+        if (method === 'terminal.list') return { terminals }
+        return {}
+      }
+    }
+  }
+  const withState = async (fn) => fn(state)
+  const ctx = { orca, withState, START_AGENTS: new Set(['claude']), finishes: finishOk(1) }
+  return { run: (ws) => installLoop(ctx).runLoop([ws]), calls, state }
+}
+const kinds = (state) => (state.activity.a ?? []).map((e) => `${e.kind}: ${e.text}`)
+
+test('the loop launches nothing when an agent turned busy since the list was read', async () => {
+  const t = stubLoop({ loop: { rebase: true }, agents: [{ agent: 'claude', state: 'working', terminalId: 't1' }] })
+  await t.run(wsDone({ pr: { ...red(), label: 'Conflicts', checks: 'passing' } }))
+  assert.equal(t.calls.some(([m]) => m === 'agent.launch'), false)
+  assert.deepEqual(kinds(t.state), ['loop-failed: Automatic rebase skipped: an agent is busy'])
+})
+test('ask for a PR types nothing into a terminal with no agent on it', async () => {
+  const t = stubLoop({ loop: { askPr: true }, agents: [{ agent: 'claude', state: 'done', terminalId: 't2' }] })
+  await t.run(wsDone())
+  assert.equal(t.calls.some(([m]) => m === 'terminal.sendText'), false)
+  assert.deepEqual(kinds(t.state), ["loop-failed: Automatic Ask for PR skipped: the agent's terminal is gone"])
+})
+test('ask for a PR types into the finished agent terminal', async () => {
+  const t = stubLoop({ loop: { askPr: true }, agents: [{ agent: 'claude', state: 'done', terminalId: 't1' }] })
+  await t.run(wsDone())
+  assert.equal(t.calls.filter(([m]) => m === 'terminal.sendText').length, 1)
+  assert.deepEqual(kinds(t.state), ['loop-ask-pr: Asked the agent to open a PR'])
 })

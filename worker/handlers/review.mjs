@@ -1,9 +1,10 @@
 // Part of the board's worker; see ../main.mjs for how the parts are wired together.
 // Pull and merge requests: polling their status, asking reviewers, Fix it, and Merge.
-import { applyMerged, applyOnDev, belongsTo, moveCard, normalizeState, STORE_KEY, wantsDev } from '../board-state.mjs'
+import { applyMerged, applyOnDev, normalizeState, STORE_KEY, wantsDev } from '../board-state.mjs'
 import { canCheck, knownTool, providerOf, readReview } from '../review-status.mjs'
 import { defaultPicks, readFeedback } from '../feedback.mjs'
 import { addEntry } from '../activity.mjs'
+import { relaunch } from './agent-host.mjs'
 import { MERGE_METHODS, mergeEligibility, mergeRequest, runRequestCommand } from '../merge.mjs'
 import { readDev } from '../env-status.mjs'
 import { reviewerCommand, reviewerPlan } from '../review-rules.mjs'
@@ -149,7 +150,6 @@ export function installReview(ctx) {
         const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null, dev: devCache.get(w.id)?.dev ?? null }))
         void ctx.announce(withPr)
         void requestReviewers(withPr)
-        void ctx.runLoop(withPr)
       }
     } finally {
       polling = false
@@ -183,13 +183,7 @@ export function installReview(ctx) {
     const ws = findLocal(workspaceId)
     const text = typeof prompt === 'string' ? prompt.trim().slice(0, 8000) : ''
     if (!text) throw Object.assign(new Error('The prompt is empty'), { code: 'invalid_params' })
-    await orca.host.call('agent.launch', { workspaceId: ws.id, agent, prompt: text })
-    await withState((state) => {
-      addEntry(state, ws.id, `Fix it: ${agent} restarted with the review feedback`, Date.now(), 'fix')
-      for (const board of state.boards) {
-        if (belongsTo(board, ws) && board.columns.some((c) => c.id === 'in-progress')) moveCard(state, board, ws.id, 'in-progress', 'Fix it')
-      }
-    })
+    await relaunch(ctx, ws, agent, text, `Fix it: ${agent} restarted with the review feedback`, 'fix')
     return { ok: true }
   })
 
