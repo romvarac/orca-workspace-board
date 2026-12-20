@@ -1,11 +1,13 @@
 // Merge request status from GitLab (gitlab.com or a company's own GitLab), read with the `glab`
 // command line tool and the person's own `glab` sign-in.
 import { findTool, run, toolError } from './cli.mjs'
+import { readDefaultBranch } from './default-branch.mjs'
 
 // `glab api` fills in :id (this repo's project) and :branch (the branch checked out here), so no
 // branch name is ever put into a URL by this code. The list finds merged and closed MRs too,
-// which `glab mr view` can miss.
-const LATEST_MR = 'projects/:id/merge_requests?source_branch=:branch&order_by=updated_at&sort=desc&per_page=1'
+// which `glab mr view` can miss. It holds up to 20, newest first, because the newest may target
+// the dev branch and `pickProdMr` takes the newest one into the default branch.
+const LATEST_MR = 'projects/:id/merge_requests?source_branch=:branch&order_by=updated_at&sort=desc&per_page=20'
 
 const MERGE_STATUS_LABEL = {
   not_approved: 'Approval required',
@@ -48,8 +50,13 @@ function glabFailure(error) {
   return error
 }
 
+/** The newest MR (list is newest first) that targets the default branch, or null. */
+export function pickProdMr(list, defaultBranch) {
+  return list.find((mr) => mr.target_branch === defaultBranch) ?? null
+}
+
 /**
- * The newest MR whose source is the branch checked out in `ws.path`, or null when there is none.
+ * The newest MR into the default branch whose source is the branch checked out in `ws.path`, or null when there is none.
  * Throws `toolError('glab', 'missing' | 'auth')` for problems the person should see.
  */
 export async function readMr(ws) {
@@ -61,7 +68,8 @@ export async function readMr(ws) {
   } catch (error) {
     throw glabFailure(error)
   }
-  const latest = Array.isArray(list) ? list[0] : null
+  if (!Array.isArray(list)) return null
+  const latest = pickProdMr(list, await readDefaultBranch(ws, 'gitlab'))
   if (!latest) return null
   if (latest.state !== 'opened') return toMr(latest)
   // Only one MR's own page has its pipeline and merge status.

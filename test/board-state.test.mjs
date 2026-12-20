@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DONE_KEEP_MS, applyAgentStarts, applyMerged, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
 import { canCheck, summarizeChecks, toPr } from '../worker/pr-status.mjs'
-import { pipelineChecks, toMr } from '../worker/mr-status.mjs'
+import { pickProdMr, pipelineChecks, toMr } from '../worker/mr-status.mjs'
 import { hostFromRemote, providerForRemote } from '../worker/review-status.mjs'
 
 const ws = (id, state, lastActivityAt = 1000, extra = {}) => ({
@@ -990,4 +990,14 @@ test('search skips the board\'s own bookkeeping in history, and lists history af
   const state = normalizeState({ boards: [{ id: 'a', name: 'A', source: { kind: 'all' } }], tasks, activity })
   const found = searchCards(state, [{ id: 'w', name: 'site', branch: 'feat/redesign' }], 're')
   assert.deepEqual(found.map((r) => [r.name, r.where]), [['site', 'branch'], ['Task 5', 'history']])
+})
+
+test('prod MR skips a newer MR into the dev branch', () => {
+  const list = [{ iid: 9, target_branch: 'shop-dev' }, { iid: 7, target_branch: 'master' }]
+  assert.equal(pickProdMr(list, 'master').iid, 7)
+})
+
+test('no prod MR when the branch only has an MR into dev', () => {
+  assert.equal(pickProdMr([{ iid: 9, target_branch: 'shop-dev' }], 'master'), null)
+  assert.equal(pickProdMr([], 'master'), null)
 })
