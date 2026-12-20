@@ -14,6 +14,8 @@ import {
 } from './board-state.mjs'
 import { pruneActivity } from './activity.mjs'
 import { autopilotStatus, localDay } from './autopilot.mjs'
+import { installFeatures } from './handlers/features.mjs'
+import { rollup } from './features.mjs'
 import { installTaskHandlers } from './handlers/tasks.mjs'
 import { installStart } from './handlers/start.mjs'
 import { installReview } from './handlers/review.mjs'
@@ -101,10 +103,13 @@ export default async function activate(orca) {
   const { announce } = installAnnounce(ctx)
   ctx.announce = announce
   const { pollPrs, prChecked, requestReviewers, PR_POLL_MS } = installReview(ctx)
-  const { runAutopilot } = installStart(ctx)
+  ctx.pollPrs = pollPrs
+  const { startTask, runAutopilot } = installStart(ctx)
+  ctx.startTask = startTask
   ctx.runLoop = installLoop(ctx).runLoop
   const { runRepeats } = installTaskHandlers(ctx)
   installDrawer(ctx)
+  installFeatures(ctx)
   const { dailyBackup } = installBackup(ctx)
   const { checkSilence } = installSilence(ctx)
   // The day's backup comes first, so it holds the boards from before any recurring task is added.
@@ -157,7 +162,8 @@ export default async function activate(orca) {
       const { state: mode, reason, today, cap } = autopilotStatus(state, b, workspaces, Date.now(), truncated)
       return [b.id, { mode, reason, today, cap }]
     }))
-    return { ...forPanel, workspaces: withPr, truncated, tools: ctx.tools, autopilot }
+    const features = state.features.map((f) => ({ ...f, rollup: rollup(state, f, withPr) }))
+    return { ...forPanel, features, workspaces: withPr, truncated, tools: ctx.tools, autopilot }
   }
 
   orca.panels.handle('board.snapshot', () => snapshot())

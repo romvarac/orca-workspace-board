@@ -55,6 +55,10 @@ test('every panel request runs without a missing name or method', async () => {
     ['rebase.start', { workspaceId: 'w1', agent: 'claude' }],
     ['review.merge', { workspaceId: 'w1', method: 'squash' }],
     ['task.start', { taskId: 't', boardId: 'b', projectId: 'p1', agent: 'claude', name: 'n' }],
+    ['feature.create', { boardId: 'b', name: 'F', contract: 'c', projectIds: ['p1', 'p1'] }],
+    ['feature.update', { featureId: 'none', name: 'F', contract: 'c' }],
+    ['feature.delete', { featureId: 'none' }],
+    ['feature.mergeAll', { featureId: 'none', method: 'squash' }],
     ['task.delete', { taskId: 't' }],
     ['task.restore', { task: { id: 't', boardId: 'b', title: 'T' } }],
     ['board.delete', { boardId: 'b' }]
@@ -78,5 +82,60 @@ test('Rebase it refuses an unknown agent', async () => {
   const host = mockHost({ storage: { [STORE_KEY]: normalizeState({ boards: [{ id: 'b', name: 'B' }] }) }, results: { 'workspace.list': { workspaces: [row], truncated: false } } })
   const worker = await mountWorker(await import('../worker/main.mjs'), { host })
   await assert.rejects(worker.request('rebase.start', { workspaceId: 'w1', agent: 'nope' }), { code: 'invalid_params', message: 'Unknown agent' })
+  await worker.deactivate()
+})
+
+test('feature.create makes one task per project in one feature, and refuses a single project', async () => {
+  const projects = [{ id: 'p1', name: 'api', kind: 'git', hostId: 'local', path: '/a' }, { id: 'p2', name: 'web', kind: 'git', hostId: 'local', path: '/w' }]
+  const host = mockHost({ storage: { [STORE_KEY]: normalizeState({ boards: [{ id: 'b', name: 'B' }] }) }, results: { 'workspace.list': { workspaces: [], truncated: false }, 'project.list': { projects, truncated: false } } })
+  const worker = await mountWorker(await import('../worker/main.mjs'), { host })
+  await assert.rejects(worker.request('feature.create', { boardId: 'b', name: 'Order', contract: '', projectIds: ['p1'] }), { code: 'invalid_params', message: 'A feature needs 2 to 8 projects' })
+  await assert.rejects(worker.request('feature.create', { boardId: 'b', name: 'Order', contract: '', projectIds: ['p1', 'nope'] }), { code: 'invalid_params', message: 'Unknown project' })
+  await assert.rejects(worker.request('feature.create', { boardId: 'b', name: ' ', contract: '', projectIds: ['p1', 'p2'] }), { code: 'invalid_params', message: 'A feature needs a name' })
+  const { featureId } = await worker.request('feature.create', { boardId: 'b', name: 'Order', contract: 'POST /orders', projectIds: ['p1', 'p2'] })
+  const snap = await worker.request('board.snapshot', {})
+  assert.deepEqual(snap.tasks.map((t) => [t.title, t.projectId]), [['Order · api', 'p1'], ['Order · web', 'p2']])
+  assert.equal(snap.features[0].id, featureId)
+  assert.deepEqual(snap.features[0].members, snap.tasks.map((t) => t.id))
+  assert.equal(snap.features[0].rollup.text, 'Order · dev 0/2 · prod 0/2')
+  await worker.request('feature.update', { featureId, name: 'Orders', contract: 'v2' })
+  await worker.request('feature.delete', { featureId })
+  const after = await worker.request('board.snapshot', {})
+  assert.equal(after.features.length, 0)
+  assert.equal(after.tasks.length, 2)
+  await worker.deactivate()
+})
+
+test('feature.start refuses an unknown agent before starting anything', async () => {
+  const host = mockHost({ storage: { [STORE_KEY]: normalizeState({ boards: [{ id: 'b', name: 'B' }], features: [{ id: 'f', boardId: 'b', name: 'F', contract: '', members: ['x', 'y'], after: {}, createdAt: 1 }] }) }, results: { 'workspace.list': { workspaces: [], truncated: false }, 'project.list': { projects: [], truncated: false } } })
+  const worker = await mountWorker(await import('../worker/main.mjs'), { host })
+  await assert.rejects(worker.request('feature.start', { featureId: 'f', agent: 'nope' }), { code: 'invalid_params', message: 'Unknown agent' })
+  await worker.deactivate()
+})
+
+const mergeAllWorker = async (feature, extra = {}) => {
+  const host = mockHost({ storage: { [STORE_KEY]: normalizeState({ boards: [{ id: 'b', name: 'B' }], features: [{ id: 'f', boardId: 'b', name: 'F', contract: '', members: ['x', 'y'], createdAt: 1, ...feature }], ...extra }) }, results: { 'workspace.list': { workspaces: [], truncated: false }, 'project.list': { projects: [], truncated: false } } })
+  return mountWorker(await import('../worker/main.mjs'), { host })
+}
+
+test('feature.mergeAll refuses an unknown method, an unknown feature and a circle', async () => {
+  const worker = await mergeAllWorker({ after: { x: ['y'], y: ['x'] } })
+  await assert.rejects(worker.request('feature.mergeAll', { featureId: 'f', method: 'nope' }), { code: 'invalid_params', message: 'Unknown merge method' })
+  await assert.rejects(worker.request('feature.mergeAll', { featureId: 'none', method: 'squash' }), { code: 'conflict' })
+  await assert.rejects(worker.request('feature.mergeAll', { featureId: 'f', method: 'squash' }), { code: 'invalid_params', message: 'These repos wait on each other in a circle' })
+  await worker.deactivate()
+})
+
+test('feature.mergeAll passes a task member already in Done and stops at the next one not started', async () => {
+  const worker = await mergeAllWorker({}, { tasks: [{ id: 'x', boardId: 'b', title: 'API', col: 'done' }, { id: 'y', boardId: 'b', title: 'Web' }] })
+  const result = await worker.request('feature.mergeAll', { featureId: 'f', method: 'squash' })
+  assert.deepEqual(result, { merged: [], stopped: { name: 'Web', reason: 'Not started yet' } })
+  await worker.deactivate()
+})
+
+test('feature.mergeAll stops at a member that is still a task and merges nothing', async () => {
+  const worker = await mergeAllWorker({}, { tasks: [{ id: 'x', boardId: 'b', title: 'API' }] })
+  const result = await worker.request('feature.mergeAll', { featureId: 'f', method: 'squash' })
+  assert.deepEqual(result, { merged: [], stopped: { name: 'API', reason: 'Not started yet' } })
   await worker.deactivate()
 })

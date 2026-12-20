@@ -5,6 +5,7 @@ import { fillPrompt, readiness } from '../task-details.mjs'
 import { addEntry, carryActivity } from '../activity.mjs'
 import { RETRY_AFTER_MS, autopilotStatus, countStart } from '../autopilot.mjs'
 import { handOverBlocker, openBlockers } from '../dependencies.mjs'
+import { handOverFeature } from '../features.mjs'
 
 export function installStart(ctx) {
   const { orca, withState, listWorkspaces, hasColumn, START_AGENTS } = ctx
@@ -70,6 +71,7 @@ export function installStart(ctx) {
           if (started?.due || started?.notes?.length) state.cardMeta[workspaceId] = { due: started.due, notes: started.notes }
           state.tasks = state.tasks.filter((t) => t.id !== taskId)
           handOverBlocker(state, taskId, workspaceId)
+          handOverFeature(state, taskId, workspaceId, started?.blockedBy)
           carryActivity(state, taskId, workspaceId)
           addEntry(state, workspaceId, `Started${by ? ` by ${by}` : ''} as workspace ${label} with ${agent}`, Date.now(), 'started')
           const board = state.boards.find((b) => b.id === boardId)

@@ -64,6 +64,8 @@ export function readBackup(file) {
       autopilotBoards: state.boards.filter((b) => b.autopilot).map((b) => b.name),
       stationBoards: state.boards.filter((b) => b.stations.length > 0).map((b) => b.name),
       customPromptBoards: state.boards.filter((b) => b.promptTemplate !== DEFAULT_PROMPT_TEMPLATE).map((b) => b.name),
+      // A feature's contract goes into every agent prompt on Start all.
+      featureContractBoards: state.boards.filter((b) => state.features.some((f) => f.boardId === b.id && f.contract.trim())).map((b) => b.name),
       boards: state.boards.length,
       tasks: state.tasks.length,
       records: state.done.length,

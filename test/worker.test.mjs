@@ -112,6 +112,36 @@ test('a failed Autopilot start pauses the board instead of trying every task', a
   await worker.deactivate()
 })
 
+test('Autopilot never starts a task that belongs to a feature', async () => {
+  const storage = storageWith(pilot, [{ ...readyTask('ft', 'Order api', 1), projectId: 'p2' }])
+  storage[STORE_KEY].features = [{ id: 'f', boardId: 'b', name: 'Order', contract: 'POST /orders', members: ['ft'], after: {}, createdAt: 1 }]
+  const { host, worker } = await mount({
+    storage,
+    results: { 'workspace.create': { workspaceId: 'wt-1' }, 'workspace.list': { workspaces: [], truncated: false } }
+  })
+  await worker.request('board.snapshot')
+  await settle()
+
+  assert.equal(host.callsOf('workspace.create').length, 0)
+  await worker.deactivate()
+})
+
+test('Autopilot passes over a feature task and starts the plain ready task', async () => {
+  const storage = storageWith(pilot, [{ ...readyTask('ft', 'Order api', 1), projectId: 'p2' }, readyTask('t1', 'Plain one', 2)])
+  storage[STORE_KEY].features = [{ id: 'f', boardId: 'b', name: 'Order', contract: '', members: ['ft'], after: {}, createdAt: 1 }]
+  const { host, worker } = await mount({
+    storage,
+    results: { 'workspace.create': { workspaceId: 'wt-1' }, 'workspace.list': { workspaces: [], truncated: false } }
+  })
+  await worker.request('board.snapshot')
+  await settle()
+
+  const calls = host.callsOf('workspace.create')
+  assert.equal(calls.length, 1)
+  assert.deepEqual([calls[0].name, calls[0].projectId], ['plain-one', 'p1'])
+  await worker.deactivate()
+})
+
 test('Autopilot starts nothing while the workspace list is cut short', async () => {
   const { host, worker } = await mount({
     storage: storageWith(pilot, [readyTask('t1', 'One')]),
@@ -281,6 +311,17 @@ test('the restore preview names boards with stations', () => {
   assert.deepEqual(readBackup(makeBackup(made, 0)).summary.stationBoards, ['Stationed'])
 })
 
+test('the restore preview names boards whose features carry a contract', () => {
+  const made = normalizeState({
+    boards: [{ id: 'x', name: 'Contracted' }, { id: 'y', name: 'Blank' }, { id: 'z', name: 'None' }],
+    features: [
+      { id: 'f1', boardId: 'x', name: 'Order', contract: 'POST /orders', members: ['a', 'b'], createdAt: 1 },
+      { id: 'f2', boardId: 'y', name: 'Empty', contract: '  ', members: ['c', 'd'], createdAt: 1 }
+    ]
+  })
+  assert.deepEqual(readBackup(makeBackup(made, 0)).summary.featureContractBoards, ['Contracted'])
+})
+
 test('the worker keeps the first state of each day, and a day can be restored', async () => {
   const { host, worker, saved } = await mount({ storage: storageWith({ name: 'Morning' }), results: { 'workspace.list': { workspaces: [], truncated: false } } })
   await worker.request('board.snapshot')
@@ -424,5 +465,28 @@ test('split works on a step typed with double spaces', async () => {
   await worker.request('task.update', { taskId: 't1', checklist: [{ text: 'Add  Stripe client', done: false }] })
   const { taskIds } = await worker.request('task.split', { taskId: 't1' })
   assert.equal(saved().tasks.find((t) => t.id === taskIds[0]).title, 'Add Stripe client')
+  await worker.deactivate()
+})
+
+test('feature.start skips a member whose blocker sibling was started earlier in the same call', async () => {
+  const tasks = [
+    { ...readyTask('ta', 'Order api'), projectId: 'p1' },
+    { ...readyTask('tb', 'Order web'), projectId: 'p2', blockedBy: ['ta'] }
+  ]
+  const storage = storageWith({}, tasks)
+  storage[STORE_KEY].features = [{ id: 'f', boardId: 'b', name: 'Order', contract: '', members: ['ta', 'tb'], after: {}, createdAt: 1 }]
+  const { host, worker } = await mount({
+    storage,
+    results: {
+      'project.list': { projects: [{ id: 'p1', name: 'api', kind: 'git', hostId: 'local', path: '/a' }, { id: 'p2', name: 'web', kind: 'git', hostId: 'local', path: '/w' }], truncated: false },
+      'workspace.create': { workspaceId: 'wt-a' },
+      'workspace.list': { workspaces: [row('identity:wt2:local:wt-a', 'order-api')], truncated: false }
+    }
+  })
+  const result = await worker.request('feature.start', { featureId: 'f', agent: 'claude' })
+
+  assert.deepEqual(result, { started: ['Order api'], skipped: [{ name: 'Order web', reason: 'Blocked by Order api' }] })
+  assert.equal(host.callsOf('workspace.create').length, 1)
+  assert.equal(host.callsOf('workspace.create')[0].name, 'order-api')
   await worker.deactivate()
 })

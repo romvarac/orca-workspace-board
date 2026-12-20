@@ -96,6 +96,32 @@ Or from a terminal, while Orca is running:
   date. On that day, the board adds a task from it to the board it was saved on. It only runs
   if Orca is open that day; a missed day is skipped, not caught up later.
 
+### Features across repos
+
+A feature is one piece of work that spans several repos. Click **New feature** next to Add task,
+give it a name, an optional shared contract (what every repo must agree on) and pick 2 to 8
+projects. The board adds one task per repo, each set to its project, and groups them.
+
+- **Roll-up**: a chip above the columns shows `name · dev 1/3 · prod 0/3`, plus "1 CI failing"
+  when a request has failing checks. A ✓ appears once every repo is in prod (its request merged,
+  or its card in Done). Click the chip to show only its cards; click again to clear.
+- **Start all**: starts every repo that is still a task, with the agent you pick (the board's
+  default agent is selected first). Each agent gets the shared contract and the names of the other
+  repos. A repo that waits on another one in the same feature is skipped until that one is done.
+  The result lists what started and what was skipped, with the reason.
+  Autopilot never starts a feature's repos: start them with Start all, or with each card's own
+  **Start** (its prompt also gets the shared contract and the other repos).
+- **Merge all**: shows the order and each request (`PR #12 · api`), then merges after you confirm.
+  The order follows the dependencies: a repo that waits on another one merges after it. Repos that
+  do not wait on each other keep the order they are listed in the New feature dialog. Each request
+  is read again right before its merge, and the run stops at the first one that cannot merge. You
+  are told which merged and where it stopped. A repo never started whose task is in Done is passed
+  over. It only merges requests into each repo's default branch; merging into a dev branch stays
+  outside the board.
+- **Edit** changes the name and the contract. **Delete** removes the grouping; the cards stay.
+- **Dev branch**: `devBranch` is one setting for the whole plugin. If the repos of a feature use
+  different dev branch names, leave it on `auto`.
+
 ### Agents
 
 - **Start** a task: pick a project and an agent (Claude Code, Codex and others). The board creates
@@ -329,7 +355,8 @@ reviewers and merges. It sends nothing anywhere else.
   - nothing runs until you read the prompt and press **Start**.
 - **Restore from a file**: a backup file may come from someone else, so Autopilot is always
   off after a restore, and so are the factory loop and stations. The preview names boards with a
-  custom prompt template and boards with stations.
+  custom prompt template, boards with stations, and boards whose features have a shared contract
+  (it goes into every agent's prompt on Start all).
 
 ## Updates
 

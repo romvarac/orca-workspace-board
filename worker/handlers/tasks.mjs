@@ -14,7 +14,7 @@ import { cleanBlockedBy, wouldCycle } from '../dependencies.mjs'
 import { cleanLabels } from '../filters.mjs'
 
 /** Adds a task to the first column of `board`, filled from `template` when there is one. */
-function createTask(state, board, title, template, { priority, labels, blockedBy } = {}) {
+export function createTask(state, board, title, template, { priority, labels, blockedBy } = {}) {
   const from = template ? applyTemplate(template, { priority: priority ?? undefined, labels }) : { priority, labels }
   const id = newId('task')
   const task = {

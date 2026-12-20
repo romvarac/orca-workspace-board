@@ -6,6 +6,7 @@ import { addEntry, cleanActivity } from './activity.mjs'
 import { cleanReviewers } from './review-rules.mjs'
 import { cleanBlockedBy } from './dependencies.mjs'
 import { cleanLabels } from './filters.mjs'
+import { cleanFeatures } from './features.mjs'
 
 export const STORE_KEY = 'boards-v1'
 export const MAX_BOARDS = 20
@@ -48,7 +49,8 @@ export function defaultState() {
     sessionLinks: {},
     templates: [],
     cardMeta: {},
-    devStatus: {}
+    devStatus: {},
+    features: []
   }
 }
 
@@ -210,6 +212,7 @@ export function normalizeState(raw) {
           labels: cleanLabels(t.labels),
           due: cleanDue(t.due),
           notes: cleanNotes(t.notes),
+          ...(typeof t.projectId === 'string' && t.projectId && t.projectId.length <= 200 ? { projectId: t.projectId } : {}),
           ...cleanTaskDetails(t)
         }))
         .slice(0, MAX_TASKS)
@@ -244,7 +247,7 @@ export function normalizeState(raw) {
       if (dev && typeof dev === 'object' && !Array.isArray(dev)) devStatus[id] = dev
     }
   }
-  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates), cardMeta: cleanCardMeta(raw.cardMeta), devStatus }
+  return { boards, tasks, done, lastSeen, activity: cleanActivity(raw.activity), sessionLinks: cleanSessionLinks(raw.sessionLinks), templates: cleanTemplates(raw.templates), cardMeta: cleanCardMeta(raw.cardMeta), devStatus, features: cleanFeatures(raw.features, ids) }
 }
 
 export const MAX_SESSION_LINKS = 500
@@ -485,6 +488,15 @@ export function pruneGone(state, workspaces) {
   for (const id of Object.keys(state.devStatus ?? {})) {
     if (!keep.has(id)) {
       delete state.devStatus[id]
+      changed = true
+    }
+  }
+  // A member is a task id until it starts, so tasks count as present too.
+  const present = new Set([...keep, ...state.tasks.map((t) => t.id)])
+  for (const feature of state.features ?? []) {
+    const members = feature.members.filter((id) => present.has(id))
+    if (members.length !== feature.members.length) {
+      feature.members = members
       changed = true
     }
   }

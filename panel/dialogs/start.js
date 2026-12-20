@@ -4,6 +4,21 @@ import { closable } from '../overlay.js'
 import { workspaceNameFor } from '../../worker/board-state.mjs'
 import { fillPrompt, readiness } from '../../worker/task-details.mjs'
 import { openBlockers } from '../../worker/dependencies.mjs'
+import { featurePrompt } from '../../worker/features.mjs'
+
+// A feature member's prompt also carries the shared contract and the other repos, as Start all
+// gives it. Each sibling is named by its project (and branch once it is a workspace).
+function memberPrompt(b, t, feature, projects) {
+  const base = fillPrompt(b.promptTemplate, t)
+  if (!feature) return base
+  const siblings = feature.members.filter((id) => id !== t.id).map((id) => {
+    const ws = ui.data.workspaces.find((w) => w.id === id)
+    if (ws) return { project: ws.project ?? id, branch: ws.branch ?? null }
+    const task = ui.data.tasks.find((x) => x.id === id)
+    return { project: projects.find((p) => p.id === task?.projectId)?.name ?? task?.title ?? id, branch: null }
+  })
+  return featurePrompt(base, feature, siblings)
+}
 
 // Start a task: a new workspace with an agent working on the task.
 let starting = null
@@ -11,7 +26,8 @@ export async function openStart(b, t) {
   starting = { boardId: b.id, taskId: t.id }
   $('startTask').textContent = t.title
   $('sName').value = workspaceNameFor(t.title)
-  $('sPrompt').value = fillPrompt(b.promptTemplate, t)
+  const feature = (ui.data.features ?? []).find((f) => f.members.includes(t.id)) ?? null
+  $('sPrompt').value = memberPrompt(b, t, feature, [])
   const { ready, missing } = readiness(t)
   const waiting = openBlockers(ui.data, t, ui.data.workspaces)
   const reasons = [
@@ -31,10 +47,12 @@ export async function openStart(b, t) {
   $('sProject').focus()
   try {
     const { projects } = await request('projects.list')
+    // Now the siblings can be named by project, unless the prompt was already edited.
+    if (feature && $('sPrompt').value === memberPrompt(b, t, feature, [])) $('sPrompt').value = memberPrompt(b, t, feature, projects)
     sel.textContent = ''
     if (!projects.length) sel.append(new Option('No Git projects in Orca yet', ''))
     for (const p of projects) sel.append(new Option(p.hostId && p.hostId !== 'local' ? `${p.name} (${p.hostId})` : p.name, p.id))
-    const preferred = b.defaultProjectId || store.get('startProject')
+    const preferred = t.projectId || b.defaultProjectId || store.get('startProject')
     if (projects.some((p) => p.id === preferred)) sel.value = preferred
   } catch (error) {
     sel.textContent = ''

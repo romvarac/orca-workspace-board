@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -31,4 +31,15 @@ test('every panel file parses as a module', () => {
     rmSync(dir, { recursive: true, force: true })
   }
   assert.deepEqual(broken, [])
+})
+
+test('no id appears twice in board.html', () => {
+  const html = readFileSync(new URL('../panel/board.html', import.meta.url), 'utf8')
+  const seen = new Set()
+  const duplicates = new Set()
+  for (const [, id] of html.matchAll(/\sid="([^"]+)"/g)) {
+    if (seen.has(id)) duplicates.add(id)
+    seen.add(id)
+  }
+  assert.deepEqual([...duplicates], [], `duplicate ids: ${[...duplicates].join(', ')}`)
 })

@@ -29,11 +29,13 @@
     <button id="standup" type="button">Standup</button>
     <button id="stats" type="button">Stats</button>
     <button id="addTask" class="primary" type="button">Add task</button>
+    <button id="newFeature" type="button">New feature</button>
     <button id="editBoard" type="button" aria-label="Board settings" title="Board settings">⋯</button>
     <button id="keysHelp" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
   </div>
 </header>
 <div id="quick" class="quick" role="group" aria-label="Quick filters"></div>
+<div id="features" class="features" role="group" aria-label="Features across repos" hidden></div>
 <p id="msg" role="status" hidden></p>
 <main id="board" aria-label="Board columns"></main>
 
@@ -360,6 +362,68 @@
       <span class="spacer"></span>
       <button id="mCancel" type="button">Cancel</button>
       <button id="mGo" class="primary" type="submit">Merge</button>
+    </div>
+  </form>
+</div>
+<div id="featureDialog" class="overlay" hidden>
+  <form id="featureForm" class="dialog" role="dialog" aria-labelledby="ftTitle">
+    <div class="drawer-head">
+      <h2 id="ftTitle">New feature</h2>
+      <button id="ftClose" type="button" aria-label="Close without saving" title="Close (Esc)">✕</button>
+    </div>
+    <label for="ftName">Name</label>
+    <input id="ftName" required>
+    <label for="ftContract">Shared contract</label>
+    <textarea id="ftContract" rows="6" placeholder="What every repo must agree on: endpoints, field names, events"></textarea>
+    <div id="ftProjectsBox">
+      <label for="ftProjects">Repos (one task each)</label>
+      <div id="ftProjects" class="chips"></div>
+      <p id="ftProjectCount" class="muted"></p>
+    </div>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="ftCancel" type="button">Cancel</button>
+      <button id="ftGo" class="primary" type="submit" disabled>Create</button>
+    </div>
+  </form>
+</div>
+<div id="featureRunDialog" class="overlay" hidden>
+  <form id="featureRunForm" class="dialog" role="dialog" aria-labelledby="rTitle">
+    <div class="drawer-head">
+      <h2 id="rTitle">Start all</h2>
+      <button id="rClose" type="button" aria-label="Close" title="Close (Esc)">✕</button>
+    </div>
+    <p id="rWhat"></p>
+    <ol id="rOrder"></ol>
+    <div id="rAgentBox">
+      <label for="rAgent">Agent</label>
+      <select id="rAgent"></select>
+    </div>
+    <div id="rMethodBox">
+      <label for="rMethod">How to merge</label>
+      <select id="rMethod"></select>
+      <p class="warn">This merges on GitHub or GitLab right away, with your own sign-in. Your repo's
+        rules (required reviews, protected branches) still apply and can refuse it.</p>
+    </div>
+    <div id="rResult" class="result" role="status" hidden></div>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="rCancel" type="button">Cancel</button>
+      <button id="rGo" class="primary" type="submit">Start all</button>
+    </div>
+  </form>
+</div>
+<div id="featureDeleteDialog" class="overlay" hidden>
+  <form id="featureDeleteForm" class="dialog" role="dialog" aria-labelledby="dTitle">
+    <div class="drawer-head">
+      <h2 id="dTitle">Delete feature</h2>
+      <button id="dClose" type="button" aria-label="Close without deleting" title="Close (Esc)">✕</button>
+    </div>
+    <p id="dWhat"></p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button id="dCancel" type="button">Cancel</button>
+      <button id="dGo" class="primary" type="submit">Delete</button>
     </div>
   </form>
 </div>

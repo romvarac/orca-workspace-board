@@ -239,3 +239,15 @@ form.dialog > .actions { position: sticky; bottom: 0; margin: 4px -16px -16px; p
 .search-results .result:hover, .search-results .result:focus { background: var(--col); }
 .search-results .result-name { font-weight: 600; }
 .search-results .result-snippet { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* Features across repos: the strip above the columns. */
+.features { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.features[hidden] { display: none; }
+.feature-chip { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; }
+.feature-chip button.feature-filter { min-height: 28px; border: 0; border-radius: 999px; font-size: 12px; padding: 0 10px; }
+.feature-chip button[aria-pressed=true] { background: var(--primary); color: var(--primary-fg); }
+.feature-menu { position: relative; }
+.feature-menu summary { cursor: pointer; padding: 0 10px; list-style: none; line-height: 28px; }
+.feature-actions { position: absolute; top: 30px; right: 0; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--orca-popover, #17171b); border: 1px solid var(--border); border-radius: 8px; }
+#rOrder { margin: 0; padding-left: 20px; }
+#rResult { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }

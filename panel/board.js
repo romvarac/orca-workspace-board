@@ -25,6 +25,7 @@ import { formatTokens } from '../worker/usage.mjs'
 import { offerUndo, undoLast } from './undo.js'
 import { closable } from './overlay.js'
 import { installSearch } from './search.js'
+import { clearFeatureFilter, featureFilter, openNewFeature, renderFeatureStrip } from './features.js'
 
 {
   const POLL_MS = 30000
@@ -95,12 +96,15 @@ import { installSearch } from './search.js'
       .filter((w) => !q || `${w.name} ${w.branch ?? ''} ${w.project ?? ''}`.toLowerCase().includes(q))
     const priority = $('priority').value
     const filters = { quick: quickOn, label: $('label').value }
-    const filtering = quickOn.size > 0 || !!filters.label
+    const inFeature = featureFilter()
+    const filtering = quickOn.size > 0 || !!filters.label || !!inFeature
     const tasks = data.tasks.filter((t) => t.boardId === b.id)
       .filter((t) => !project && (!q || t.title.toLowerCase().includes(q)))
       .filter((t) => !priority || (t.priority ?? 'medium') === priority)
       .filter((t) => passesFilters(taskFlags(data, t, data.workspaces), t.labels, filters))
+      .filter((t) => !inFeature || inFeature.has(t.id))
     const shownWs = ws.filter((w) => passesFilters(workspaceFlags(b, w), undefined, filters))
+      .filter((w) => !inFeature || inFeature.has(w.id))
     // Removed records match no filter, so they show only while nothing is filtered.
     const done = (filtering ? [] : (data.done ?? [])).filter((d) => d.boardId === b.id)
       .filter((d) => !project || d.project === project)
@@ -167,10 +171,10 @@ import { installSearch } from './search.js'
       }
       bar.append(button)
     }
-    if (quickOn.size || $('label').value) {
+    if (quickOn.size || $('label').value || featureFilter()) {
       const clear = el('button', 'clear', 'Clear filters')
       clear.type = 'button'
-      clear.onclick = () => { quickOn.clear(); $('label').value = ''; store.set('quick', '[]'); store.set('label', ''); render() }
+      clear.onclick = () => { clearFeatureFilter(); quickOn.clear(); $('label').value = ''; store.set('quick', '[]'); store.set('label', ''); render() }
       bar.append(clear)
     }
   }
@@ -189,6 +193,7 @@ import { installSearch } from './search.js'
     $('boardName').textContent = b.name
     fillLabelChoice(b)
     renderQuick()
+    renderFeatureStrip(b)
     const pilot = data.autopilot?.[b.id]
     const badge = $('pilot')
     badge.hidden = !pilot || pilot.mode === 'off'
@@ -554,7 +559,7 @@ import { installSearch } from './search.js'
   function render() {
     renderTabs()
     const onAttention = boardId === ATTENTION
-    for (const id of ['addTask', 'editBoard', 'standup', 'stats', 'project', 'priority', 'label', 'quick']) $(id).hidden = onAttention
+    for (const id of ['addTask', 'editBoard', 'standup', 'stats', 'project', 'priority', 'label', 'quick', 'features', 'newFeature']) $(id).hidden = onAttention
     if (onAttention) return renderAttention()
     const b = board()
     if (!b) return
@@ -708,6 +713,8 @@ import { installSearch } from './search.js'
     }
     if (problems.length) showError({ message: `Task added, but ${problems.join('; and ')}.` })
   }
+
+  $('newFeature').onclick = () => openNewFeature()
 
   // Add a task card: a small inline prompt in the first column.
   $('addTask').onclick = () => {
