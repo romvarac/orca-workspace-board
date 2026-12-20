@@ -134,12 +134,15 @@ The board follows both.
   `dev` and has no `/` (such as `shop-dev`), and any other value is that exact branch name.
 - **`dev ✓`** means the branch has commits of its own and every one is already in the dev branch.
   The card moves to Testing (turn this off with the board checkbox **Move a card to Testing when
-  its branch is in the dev branch**, on by default).
+  its branch is in the dev branch**, on by default). The move needs a Testing column on the board.
 - **`dev: 2 new commits`** (amber) means some commits are not in dev yet. Merge the branch to dev
   again and it goes back to `dev ✓`.
 - **Merge commits, not squash.** Dev detection needs dev to receive merge commits. A squash merge
-  into dev is not detected. Merging master into your branch is fine; a rebase gives the commits new
-  ids, so the card shows `new commits` until the branch reaches dev again.
+  into dev is not detected, and neither is GitHub's "Rebase and merge" (it gives the commits new
+  ids). Merging master into your branch is fine; a rebase gives the commits new ids, so the card
+  shows `new commits` until the branch reaches dev again.
+- **Keep the branch on the remote until it is in dev.** A branch deleted after merging into dev
+  (for example GitLab's "Delete source branch") reads as not pushed.
 - **Only between Todo and Done.** Dev status is read only for cards in In progress, In review or
   Testing, on boards with that checkbox on.
 - **Too many commits.** When a branch has too many commits to compare (GitHub 250, GitLab 100), the
@@ -155,8 +158,9 @@ The board follows both.
 ### Staying on top
 
 - **Needs attention**: the first tab lists everything waiting on you, across all boards, with
-  the action for each. A branch that has sat on dev for two days with no request into prod shows
-  as "On dev N days, no prod request".
+  the action for each. A branch that has sat on dev for more than two days with no request into
+  prod shows as "On dev N days, no prod request"; the row clears once a request into the default
+  branch is open.
 - **Search everything**: type in the search box (or press `/`) to see matching cards on every
   board, found by title, description, criteria, checklist, notes, labels, branch or history. Pick
   one to jump to its board and open it. The box still filters the board you are on.
@@ -298,7 +302,7 @@ you turned that off in **Settings → Plugins**. Your boards are kept across upd
 | No **Board** in the sidebar | Open a workspace first. Check the plugin is switched on in **Settings → Plugins → Installed**. |
 | "No readable orca-plugin.json was found" | Give the full folder path, such as `/Users/you/code/orca-workspace-board`, not `~` and not the file. |
 | No pull or merge request on cards | Follow [the setup](#pull-and-merge-request-setup). The board's summary line says when `gh` or `glab` is missing or signed out. |
-| Card says "dev branch?" | The board found several branches ending in `dev`, or none. Set the exact name in **Settings → Plugins → Workspace Board**. |
+| Card says "dev branch?" or "no branch ending in dev" | The board found several branches ending in `dev`, or none. Set the exact name in **Settings → Plugins → Workspace Board**. |
 | A card's status never changes | Start agents from Orca's agent picker, not by typing the command in a terminal. |
 | No tokens on a card | Only agent sessions Orca linked to that workspace count. Link others from the card drawer. |
 | Something else | Run `orca plugin logs <plugin-key>` (`orca plugin list` shows the key) and share the output. |

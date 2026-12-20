@@ -32,9 +32,11 @@ file's Global Constraints.
   dev is not detected; the README says so. A rebase of the feature after it reached dev gives its
   commits new SHAs, so it shows as `new commits` until it reaches dev again; the README says so.
 - Every API reply read for dev status is small: commit SHAs only, through `--jq` on GitHub, and
-  commit lists (no diffs) and branch objects on GitLab. Never a reply with diffs (`run()` caps
-  output at 1 MiB, `worker/cli.mjs:25`). GitHub's compare lists at most 250 commits; a feature
-  with more own commits than that is out of scope.
+  commit lists (no diffs) and branch objects on GitLab. Never diffs in stdout: on GitHub `--jq`
+  keeps stdout to SHAs, but `gh` still downloads the whole compare reply (file patches included),
+  so stdout stays small and bandwidth does not (`run()` caps output at 1 MiB, `worker/cli.mjs:25`).
+  GitHub's compare lists at most 250 commits; a feature with more own commits than that is out of
+  scope.
 - Dev status is read only for workspaces that `wantsDev` (Task 4): a card in In progress, In
   review or Testing on a board with `autoDev` on. Why: `pollPrs` checks up to 60 workspaces every
   3 minutes; at 4 GitHub calls each (2 for the PR, 2 compares) that is 4,800 calls an hour for all
@@ -161,8 +163,8 @@ Expected: FAIL, `pickProdPr` is not exported.
 `readPr`: light list `gh pr list --head <ws.branch> --state all --limit 20 --json number,baseRefName`
 (newest first), `pickProdPr`, then `gh pr view <number> --json <GH_FIELDS>` for the picked one
 only; none picked → `null`. Note in a comment that `--head` takes the local branch name, which is
-how Orca names worktree branches, and that it matches PRs from this repo only, not from forks
-(agents push to the repo itself).
+how Orca names worktree branches, and that it matches by branch name across forks, so a fork's
+PR with the same branch name is dropped by `isCrossRepository` (agents push to the repo itself).
 
 `fix.prepare`: take `prCache.get(ws.id)?.pr`; if it is not `OPEN`, call `readReview(ws)` first
 (this also covers the empty cache after startup); pass its number only when that request is
