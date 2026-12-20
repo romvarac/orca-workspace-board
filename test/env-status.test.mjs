@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isSafeBranch, nextDev, parseShas, resolveDevBranch, toCheck } from '../worker/env-status.mjs'
+import { GITHUB_COMMIT_CAP, GITLAB_COMMIT_CAP, isCutShort, isSafeBranch, nextDev, parseShas, resolveDevBranch, toCheck } from '../worker/env-status.mjs'
 
 const check = (over) => ({ pushed: true, hasOwnCommits: true, onDev: true, newCommits: 0, ...over })
 
@@ -66,4 +66,10 @@ test('an own commit dev lacks counts as new', () => {
 })
 test('no own commits is not on dev', () => {
   assert.equal(toCheck([], [M]).hasOwnCommits, false)
+})
+test('a commit list that reaches its cap may be cut short, one below is complete', () => {
+  assert.equal(isCutShort(GITHUB_COMMIT_CAP, GITHUB_COMMIT_CAP), true)
+  assert.equal(isCutShort(GITHUB_COMMIT_CAP - 1, GITHUB_COMMIT_CAP), false)
+  assert.equal(isCutShort(100, GITLAB_COMMIT_CAP), true)
+  assert.equal(isCutShort(99, GITLAB_COMMIT_CAP), false)
 })

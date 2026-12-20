@@ -6,6 +6,11 @@ import { readDefaultBranch } from './default-branch.mjs'
 
 export const DEV_BRANCH_TTL_MS = 30 * 60 * 1000
 
+// GitHub's compare lists at most 250 commits; one GitLab page holds 100. A list that reaches its
+// cap may have lost commits, and a lost own commit would read as "in dev".
+export const GITHUB_COMMIT_CAP = 250
+export const GITLAB_COMMIT_CAP = 100
+
 const SAFE_BRANCH = /^[A-Za-z0-9._/-]{1,200}$/
 const SHA = /^[0-9a-f]{40}$/
 const branchLists = new Map()
@@ -21,6 +26,15 @@ export function resolveDevBranch(setting, branches, ownBranch) {
   const candidates = branches.filter((name) => name.endsWith('dev') && !name.includes('/') && name !== ownBranch)
   if (candidates.length === 1) return { branch: candidates[0], problem: '', candidates }
   return { branch: null, problem: candidates.length ? 'several' : 'none', candidates }
+}
+
+/** True when a list of `count` commits hit `cap`, so it may be cut short. */
+export function isCutShort(count, cap) {
+  return count >= cap
+}
+
+function tooMany(ws) {
+  return new Error(`Too many commits to tell whether ${ws.branch} is on dev`)
 }
 
 /**
@@ -67,17 +81,23 @@ async function listBranches(ws, provider, tool, path) {
 }
 
 async function checkGithub(ws, path, defaultBranch, devBranch) {
-  const compare = (base, jq) => run(path, ['api', `repos/{owner}/{repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(ws.branch)}`, '--jq', jq], ws.path)
+  // The first output line is the unfiltered commit count, so the cap test sees merge commits that
+  // the filter drops from `own`.
+  const compare = async (base, shas) => {
+    const jq = `(.commits | length), (.commits[] | ${shas} | .sha)`
+    const [count, ...rest] = (await run(path, ['api', `repos/{owner}/{repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(ws.branch)}`, '--jq', jq], ws.path)).split('\n')
+    if (isCutShort(Number(count), GITHUB_COMMIT_CAP)) throw tooMany(ws)
+    return parseShas(rest.join('\n'))
+  }
   let own
   try {
-    // Only this call's 404 means "not pushed". GitHub lists at most 250 commits here, so a feature
-    // with more own commits is out of scope.
-    own = parseShas(await compare(defaultBranch, '.commits[] | select(.parents | length == 1) | .sha'))
+    // Only this call's 404 means "not pushed".
+    own = await compare(defaultBranch, 'select(.parents | length == 1)')
   } catch (error) {
     if (isNotFound(error)) return { pushed: false, hasOwnCommits: false, onDev: false, newCommits: 0 }
     throw error
   }
-  return toCheck(own, parseShas(await compare(devBranch, '.commits[].sha')))
+  return toCheck(own, await compare(devBranch, '.'))
 }
 
 async function checkGitlab(ws, path, defaultBranch, devBranch) {
@@ -89,8 +109,12 @@ async function checkGitlab(ws, path, defaultBranch, devBranch) {
     throw error
   }
   if (!SHA.test(head ?? '')) throw new Error(`No head commit for ${ws.branch}`)
-  // One page of 100: more own commits than that is out of scope (as GitHub's 250-commit compare).
-  const commits = async (base) => JSON.parse(await run(path, ['api', `projects/:id/repository/commits?ref_name=${encodeURIComponent(base)}..${head}&per_page=100`], ws.path))
+  // One page, no --paginate: glab's paginated output is not something to depend on.
+  const commits = async (base) => {
+    const list = JSON.parse(await run(path, ['api', `projects/:id/repository/commits?ref_name=${encodeURIComponent(base)}..${head}&per_page=${GITLAB_COMMIT_CAP}`], ws.path))
+    if (isCutShort(list.length, GITLAB_COMMIT_CAP)) throw tooMany(ws)
+    return list
+  }
   const own = (await commits(defaultBranch)).filter((c) => c.parent_ids.length === 1).map((c) => c.id)
   return toCheck(own, (await commits(devBranch)).map((c) => c.id))
 }
