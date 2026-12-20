@@ -69,26 +69,18 @@ export function defaultPicks(feedback) {
 const json = async (tool, args, cwd) => JSON.parse(await run(tool, args, cwd))
 const noRequest = (kind) => ({ kind, number: null, url: '', comments: [], checks: [] })
 
-async function readGithub(ws) {
+async function readGithub(ws, number) {
   const gh = await findTool('gh')
   if (!gh) throw toolError('gh', 'missing')
-  let view
-  try {
-    view = await json(gh, ['pr', 'view', '--json', 'number,url,reviews,statusCheckRollup'], ws.path)
-  } catch (error) {
-    if (`${error.stderr ?? ''}${error.message ?? ''}`.toLowerCase().includes('no pull requests found')) return noRequest('PR')
-    throw error
-  }
+  const view = await json(gh, ['pr', 'view', String(Number(number)), '--json', 'number,url,reviews,statusCheckRollup'], ws.path)
   const inline = await json(gh, ['api', `repos/{owner}/{repo}/pulls/${Number(view.number)}/comments?per_page=100`], ws.path).catch(() => [])
   return githubFeedback(view, inline)
 }
 
-async function readGitlab(ws) {
+async function readGitlab(ws, number) {
   const glab = await findTool('glab')
   if (!glab) throw toolError('glab', 'missing')
-  const [latest] = await json(glab, ['api', 'projects/:id/merge_requests?source_branch=:branch&state=opened&per_page=1'], ws.path)
-  if (!latest) return noRequest('MR')
-  const iid = Number(latest.iid)
+  const iid = Number(number)
   const mr = await json(glab, ['api', `projects/:id/merge_requests/${iid}`], ws.path)
   const discussions = await json(glab, ['api', `projects/:id/merge_requests/${iid}/discussions?per_page=100`], ws.path).catch(() => [])
   const pipelineId = Number(mr.head_pipeline?.id)
@@ -107,9 +99,14 @@ async function readGitlab(ws) {
   return gitlabFeedback(mr, discussions, jobs, accessById)
 }
 
-/** Reads the feedback for a workspace whose provider is `github` or `gitlab`. */
-export async function readFeedback(ws, provider) {
-  if (provider === 'github') return readGithub(ws)
-  if (provider === 'gitlab') return readGitlab(ws)
+/**
+ * Reads the feedback for the open request `number` of a workspace whose provider is `github` or
+ * `gitlab`. A null `number` (no open request into the default branch) calls no tool.
+ */
+export async function readFeedback(ws, provider, number) {
+  if (provider !== 'github' && provider !== 'gitlab') return null
+  if (number == null) return noRequest(provider === 'github' ? 'PR' : 'MR')
+  if (provider === 'github') return readGithub(ws, number)
+  if (provider === 'gitlab') return readGitlab(ws, number)
   return null
 }

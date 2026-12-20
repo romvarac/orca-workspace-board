@@ -122,7 +122,10 @@ export function installReview(ctx) {
     const ws = findLocal(workspaceId)
     const provider = await providerOf(ws)
     if (!provider) throw Object.assign(new Error('No signed-in GitHub or GitLab for this repo'), { code: 'invalid_params' })
-    const feedback = await readFeedback(ws, provider)
+    // The request into the default branch, from the poll's cache or read now (empty after startup).
+    let request = prCache.get(ws.id)?.pr
+    if (request?.state !== 'OPEN') request = await readReview(ws)
+    const feedback = await readFeedback(ws, provider, request?.state === 'OPEN' ? request.number : null)
     if (!feedback?.number) throw Object.assign(new Error('No open pull or merge request for this branch'), { code: 'invalid_params' })
     // The panel shows each comment with its author and builds the prompt from the ones picked.
     return { feedback, picks: defaultPicks(feedback) }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DONE_KEEP_MS, applyAgentStarts, applyMerged, applyAutoReview, archiveRemoved, belongsTo, columnFor, doneColumn, makeBoard, normalizeState, pruneDone, pruneGone, rememberWorkspaces, workspaceNameFor } from '../worker/board-state.mjs'
-import { canCheck, summarizeChecks, toPr } from '../worker/pr-status.mjs'
+import { canCheck, pickProdPr, summarizeChecks, toPr } from '../worker/pr-status.mjs'
 import { pickProdMr, pipelineChecks, toMr } from '../worker/mr-status.mjs'
 import { hostFromRemote, providerForRemote } from '../worker/review-status.mjs'
 
@@ -1000,4 +1000,14 @@ test('prod MR skips a newer MR into the dev branch', () => {
 test('no prod MR when the branch only has an MR into dev', () => {
   assert.equal(pickProdMr([{ iid: 9, target_branch: 'shop-dev' }], 'master'), null)
   assert.equal(pickProdMr([], 'master'), null)
+})
+
+test('prod PR skips a newer PR into the dev branch', () => {
+  const list = [{ number: 12, baseRefName: 'shop-dev' }, { number: 10, baseRefName: 'main' }]
+  assert.equal(pickProdPr(list, 'main').number, 10)
+})
+
+test('no prod PR when the branch only has a PR into dev', () => {
+  assert.equal(pickProdPr([{ number: 12, baseRefName: 'shop-dev' }], 'main'), null)
+  assert.equal(pickProdPr([], 'main'), null)
 })

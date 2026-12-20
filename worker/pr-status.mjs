@@ -1,6 +1,7 @@
 // Pull request status from GitHub, read with the `gh` command line tool and the person's own
 // `gh` sign-in. Only for workspaces on this machine: gh needs the worktree's folder.
 import { findTool, run, toolError } from './cli.mjs'
+import { readDefaultBranch } from './default-branch.mjs'
 
 const GH_FIELDS = 'number,state,isDraft,reviewDecision,url,statusCheckRollup'
 const WSL_PREFIXES = ['\\\\wsl.localhost\\', '\\\\wsl$\\', '//wsl.localhost/']
@@ -47,15 +48,26 @@ export function toPr(raw) {
   return { kind: 'PR', number: raw.number, state, label, url, checks: state === 'OPEN' ? summarizeChecks(raw.statusCheckRollup) : 'none' }
 }
 
+/** The newest PR (list is newest first) that targets the default branch, or null. */
+export function pickProdPr(list, defaultBranch) {
+  return list.find((pr) => pr.baseRefName === defaultBranch) ?? null
+}
+
 /**
- * The PR for the branch checked out in `ws.path`, or null when there is none.
+ * The newest PR into the default branch whose head is the branch checked out in `ws.path`, or null when there is none.
  * Throws `toolError('gh', 'missing' | 'auth')` for problems the person should see.
  */
 export async function readPr(ws) {
   const gh = await findTool('gh')
   if (!gh) throw toolError('gh', 'missing')
   try {
-    return toPr(JSON.parse(await run(gh, ['pr', 'view', '--json', GH_FIELDS], ws.path)))
+    // `--head` takes the local branch name, which is how Orca names worktree branches. It matches
+    // PRs from this repo only, not from forks (agents push to the repo itself). The newest may
+    // target the dev branch, so list lightly, pick, then read only the picked PR in full.
+    const list = JSON.parse(await run(gh, ['pr', 'list', '--head', ws.branch, '--state', 'all', '--limit', '20', '--json', 'number,baseRefName'], ws.path))
+    const latest = pickProdPr(Array.isArray(list) ? list : [], await readDefaultBranch(ws, 'github'))
+    if (!latest) return null
+    return toPr(JSON.parse(await run(gh, ['pr', 'view', String(Number(latest.number)), '--json', GH_FIELDS], ws.path)))
   } catch (error) {
     const text = `${error.stderr ?? ''} ${error.message ?? ''}`.toLowerCase()
     if (text.includes('no pull requests found') || text.includes('none of the git remotes') || text.includes('not a git repository')) return null
