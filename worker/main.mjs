@@ -17,6 +17,7 @@ import { autopilotStatus, localDay } from './autopilot.mjs'
 import { installTaskHandlers } from './handlers/tasks.mjs'
 import { installStart } from './handlers/start.mjs'
 import { installReview } from './handlers/review.mjs'
+import { installLoop } from './handlers/loop.mjs'
 import { installDrawer } from './handlers/drawer.mjs'
 import { installAnnounce } from './handlers/announce.mjs'
 import { installUsage } from './handlers/usage.mjs'
@@ -81,6 +82,8 @@ export default async function activate(orca) {
     prCache: new Map(), // workspace id -> { pr, at }
     devCache: new Map(), // workspace id -> { dev, at }
     forcedPr: new Set(),
+    // Each workspace's latest finished agent turn: workspace id -> { outcome, at, terminalId }.
+    finishes: new Map(),
     // Each tool's state as the board shows it: unknown, ok, missing or auth (signed out).
     tools: { gh: 'unknown', glab: 'unknown' },
     START_AGENTS: new Set(START_AGENT_LIST),
@@ -95,6 +98,7 @@ export default async function activate(orca) {
   ctx.announce = announce
   const { pollPrs, prChecked, requestReviewers, PR_POLL_MS } = installReview(ctx)
   const { runAutopilot } = installStart(ctx)
+  ctx.runLoop = installLoop(ctx).runLoop
   const { runRepeats } = installTaskHandlers(ctx)
   installDrawer(ctx)
   const { dailyBackup } = installBackup(ctx)
@@ -130,6 +134,10 @@ export default async function activate(orca) {
       return s
     }, false)
     ctx.lastList = workspaces
+    if (!truncated) {
+      const listed = new Set(workspaces.map((w) => w.id))
+      for (const id of ctx.finishes.keys()) if (!listed.has(id)) ctx.finishes.delete(id)
+    }
     void pollPrs()
     // History is fetched per card by the drawer; the whole log could pass the 1 MiB answer cap.
     // Dev status already rides on each workspace.
@@ -139,6 +147,7 @@ export default async function activate(orca) {
     void announce(withPr)
     void requestReviewers(withPr)
     void runAutopilot(workspaces, truncated)
+    void ctx.runLoop(withPr)
     const autopilot = Object.fromEntries(state.boards.map((b) => {
       const { state: mode, reason, today, cap } = autopilotStatus(state, b, workspaces, Date.now(), truncated)
       return [b.id, { mode, reason, today, cap }]
@@ -178,6 +187,7 @@ export default async function activate(orca) {
     if (id && state === 'working') pendingStarts.set(id, event.mainAgent?.stateStartedAt ?? event.receivedAt)
     // A finished agent may have just opened or updated a pull request: check it now.
     if (id && state === 'done') {
+      ctx.finishes.set(id, { outcome: event.mainAgent?.outcome ?? '', at: event.mainAgent?.stateStartedAt ?? event.receivedAt, terminalId: event.terminalId ?? null })
       ctx.forcedPr.add(id)
       usageIsStale()
     }

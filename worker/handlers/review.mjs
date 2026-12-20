@@ -149,6 +149,7 @@ export function installReview(ctx) {
         const withPr = ctx.lastList.map((w) => ({ ...w, pr: prCache.get(w.id)?.pr ?? null, dev: devCache.get(w.id)?.dev ?? null }))
         void ctx.announce(withPr)
         void requestReviewers(withPr)
+        void ctx.runLoop(withPr)
       }
     } finally {
       polling = false

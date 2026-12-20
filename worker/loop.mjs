@@ -4,9 +4,16 @@
 import { belongsTo, columnFor } from './board-state.mjs'
 import { needsPr } from './review-rules.mjs'
 import { localDay } from './autopilot.mjs'
+import { buildFixPrompt } from './fix-prompt.mjs'
 
 /** Automatic CI fixes, and automatic rebases, per request (PR or MR number). */
 export const LOOP_FIX_MAX = 2
+
+/** What an agent is told to do about merge conflicts; the request into the default branch only. */
+export const REBASE_PROMPT = "Update this branch from the repository's default branch, resolve every conflict, run the project's checks, and push. If a conflict needs a decision you cannot make from the code, stop and say so."
+
+/** The automatic CI fix prompt: failing check names and links only, never a person's comment. */
+export const ciFixPrompt = (feedback) => buildFixPrompt({ ...feedback, comments: [] }, new Set())
 
 const BUSY = new Set(['working', 'blocked', 'waiting', 'permission'])
 const CONFLICT_LABELS = new Set(['Conflicts', 'Needs rebase'])
