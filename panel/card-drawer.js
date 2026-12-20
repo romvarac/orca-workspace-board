@@ -87,7 +87,7 @@ function drawHistory(entries) {
 
 function drawHeader(ws) {
   $('cName').textContent = ws.name
-  $('cMeta').textContent = [ws.project, ws.branch, ws.hostId && ws.hostId !== 'local' ? ws.hostId : ''].filter(Boolean).join(' · ')
+  $('cMeta').textContent = [ws.project, ws.branch, ws.dev && ws.dev.branch ? `dev: ${ws.dev.branch}` : '', ws.hostId && ws.hostId !== 'local' ? ws.hostId : ''].filter(Boolean).join(' · ')
   const chips = $('cChips')
   chips.textContent = ''
   const state = ws.status?.state ?? 'none'

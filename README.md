@@ -122,6 +122,36 @@ Or from a terminal, while Orca is running:
 - **Merge**: when a request is approved and CI passes, merge it from the card (squash, merge
   commit or rebase). You always confirm first.
 
+#### Dev and prod branches
+
+Some teams merge a feature into a dev branch to test it, and into the default branch (prod) later.
+The board follows both.
+
+- **Prod is the default branch.** A card follows only the request into the default branch, so
+  "No PR yet" means none into it. A pull request from a fork is never taken as the card's request.
+- **Tell it which branch is dev.** In **Settings → Plugins → Workspace Board**, set `devBranch`:
+  empty (the default) turns dev tracking off, `auto` uses the one remote branch whose name ends in
+  `dev` and has no `/` (such as `shop-dev`), and any other value is that exact branch name.
+- **`dev ✓`** means the branch has commits of its own and every one is already in the dev branch.
+  The card moves to Testing (turn this off with the board checkbox **Move a card to Testing when
+  its branch is in the dev branch**, on by default).
+- **`dev: 2 new commits`** (amber) means some commits are not in dev yet. Merge the branch to dev
+  again and it goes back to `dev ✓`.
+- **Merge commits, not squash.** Dev detection needs dev to receive merge commits. A squash merge
+  into dev is not detected. Merging master into your branch is fine; a rebase gives the commits new
+  ids, so the card shows `new commits` until the branch reaches dev again.
+- **Only between Todo and Done.** Dev status is read only for cards in In progress, In review or
+  Testing, on boards with that checkbox on.
+- **Too many commits.** When a branch has too many commits to compare (GitHub 250, GitLab 100), the
+  board does not guess: the dev line keeps its last value and the plugin log says "Too many commits
+  to tell whether <branch> is on dev".
+- **Dependent tasks wait for prod.** A task that depends on another unblocks when the other is
+  merged into the default branch, not when it reaches dev.
+- **Older cards stay put.** An older version counted a merge into dev as merged and moved the card
+  to Done. Those cards stay there; drag them back.
+- **Nothing new to allow.** It uses the same `gh` or `glab` sign-in as the rest of this section,
+  and nothing else.
+
 ### Staying on top
 
 - **Needs attention**: the first tab lists everything waiting on you, across all boards, with
@@ -267,6 +297,7 @@ you turned that off in **Settings → Plugins**. Your boards are kept across upd
 | No **Board** in the sidebar | Open a workspace first. Check the plugin is switched on in **Settings → Plugins → Installed**. |
 | "No readable orca-plugin.json was found" | Give the full folder path, such as `/Users/you/code/orca-workspace-board`, not `~` and not the file. |
 | No pull or merge request on cards | Follow [the setup](#pull-and-merge-request-setup). The board's summary line says when `gh` or `glab` is missing or signed out. |
+| Card says "dev branch?" | The board found several branches ending in `dev`, or none. Set the exact name in **Settings → Plugins → Workspace Board**. |
 | A card's status never changes | Start agents from Orca's agent picker, not by typing the command in a terminal. |
 | No tokens on a card | Only agent sessions Orca linked to that workspace count. Link others from the card drawer. |
 | Something else | Run `orca plugin logs <plugin-key>` (`orca plugin list` shows the key) and share the output. |

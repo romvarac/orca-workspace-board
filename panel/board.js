@@ -248,6 +248,21 @@ import { installSearch } from './search.js'
     return row
   }
 
+  // The card's dev line. Branch names and candidates come from the remote repo: text only, never HTML.
+  function devRow(dev) {
+    if (!dev) return null
+    let text
+    let cls = 'dev'
+    if (dev.state === 'on') { text = 'dev ✓'; cls = 'dev on' }
+    else if (dev.state === 'stale') {
+      cls = 'dev stale'
+      text = dev.newCommits === null ? 'dev: new commits' : `dev: ${dev.newCommits} new ${dev.newCommits === 1 ? 'commit' : 'commits'}`
+    } else if (dev.state === 'unknown' && dev.problem === 'several') text = `dev branch? ${dev.candidates.join(', ')} — set it in Settings`
+    else if (dev.state === 'unknown' && dev.problem === 'none') text = 'no branch ending in dev'
+    else return null
+    return el('div', `row ${cls}`, text)
+  }
+
   // How long a card has sat in its column; middle columns turn amber after a day, red after three.
   const DAY_MS = 86400000
   function inColumn(b, colIndex, since) {
@@ -382,7 +397,8 @@ import { installSearch } from './search.js'
     }
     acts.append(openButton(ws))
     const prLine = ws.pr ? prRow(ws.pr) : null
-    card.append(...[top, meta, row, prLine, acts].filter(Boolean))
+    const devLine = devRow(ws.dev)
+    card.append(...[top, meta, row, prLine, devLine, acts].filter(Boolean))
     // Clicking a card opens its drawer; buttons on the card stop the click before it gets here.
     card.onclick = () => openDrawer(ws)
     card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) openDrawer(ws) }

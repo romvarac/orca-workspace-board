@@ -108,6 +108,11 @@ body.tab #board { grid-auto-columns: minmax(220px, 1fr); }
 .ci.failing { color: #ff8a8a; border: 1px solid #ff8a8a66; }
 .ci.running { color: #f5b83d; border: 1px solid #f5b83d66; }
 
+/* Dev branch line on a workspace card. */
+.row.dev { font-size: 12px; color: var(--muted); }
+.row.dev.on { color: #4ade9b; }
+.row.dev.stale { color: #f5b83d; }
+
 /* Task details. */
 .warn { color: #f5b83d; margin: 0; }
 .tag.notready { color: #f5b83d; border-color: #f5b83d66; }
