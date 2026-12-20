@@ -1030,6 +1030,15 @@ test('no prod MR when the branch only has an MR into dev', () => {
   assert.equal(pickProdMr([], 'master'), null)
 })
 
+test('prod MR never takes a fork MR with the same branch name', () => {
+  const list = [
+    { iid: 14, target_branch: 'master', source_project_id: 99, target_project_id: 5 },
+    { iid: 10, target_branch: 'master', source_project_id: 5, target_project_id: 5 }
+  ]
+  assert.equal(pickProdMr(list, 'master').iid, 10)
+  assert.equal(pickProdMr([list[0]], 'master'), null)
+})
+
 test('prod PR skips a newer PR into the dev branch', () => {
   const list = [{ number: 12, baseRefName: 'shop-dev' }, { number: 10, baseRefName: 'main' }]
   assert.equal(pickProdPr(list, 'main').number, 10)

@@ -42,9 +42,12 @@ export function toMr(raw) {
   return { kind: 'MR', number: raw.iid, state, label, url, checks: state === 'OPEN' ? pipelineChecks(raw.head_pipeline ?? raw.pipeline) : 'none' }
 }
 
-/** The newest MR (list is newest first) that targets the default branch, or null. */
+/**
+ * The newest MR (list is newest first) from this project that targets the default branch, or
+ * null. `source_branch=` also matches MRs from forks with the same branch name; those are dropped.
+ */
 export function pickProdMr(list, defaultBranch) {
-  return list.find((mr) => mr.target_branch === defaultBranch) ?? null
+  return list.find((mr) => mr.target_branch === defaultBranch && mr.source_project_id === mr.target_project_id) ?? null
 }
 
 /**
