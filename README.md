@@ -14,10 +14,10 @@ You need Orca 1.4.259 or later.
 2. Choose **Add plugin → From a Git URL…** and paste:
 
    ```
-   https://github.com/romvarac/orca-workspace-board#v0.23.0
+   https://github.com/romvarac/orca-workspace-board#v0.24.0
    ```
 
-3. Select **Continue**, check that the version is `0.23.0`, then **Install**.
+3. Select **Continue**, check that the version is `0.24.0`, then **Install**.
 4. Read the access it asks for (see [What it can access](#what-it-can-access)) and approve it.
 5. Open any workspace, then click **Board** in the sidebar.
 
@@ -26,7 +26,7 @@ Plugin panels only show next to an open workspace, so open one first.
 Or from a terminal, while Orca is running:
 
 ```sh
-/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.23.0"
+/Applications/Orca.app/Contents/Resources/bin/orca plugin install "https://github.com/romvarac/orca-workspace-board#v0.24.0"
 # It prints the access it needs and an approval code. Run it again with --approve <code>.
 ```
 
