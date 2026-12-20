@@ -48,9 +48,9 @@ export function toPr(raw) {
   return { kind: 'PR', number: raw.number, state, label, url, checks: state === 'OPEN' ? summarizeChecks(raw.statusCheckRollup) : 'none' }
 }
 
-/** The newest PR (list is newest first) that targets the default branch, or null. */
+/** The newest PR (list is newest first) from this repo that targets the default branch, or null. */
 export function pickProdPr(list, defaultBranch) {
-  return list.find((pr) => pr.baseRefName === defaultBranch) ?? null
+  return list.find((pr) => pr.baseRefName === defaultBranch && pr.isCrossRepository !== true) ?? null
 }
 
 /**
@@ -62,9 +62,9 @@ export async function readPr(ws) {
   if (!gh) throw toolError('gh', 'missing')
   try {
     // `--head` takes the local branch name, which is how Orca names worktree branches. It matches
-    // PRs from this repo only, not from forks (agents push to the repo itself). The newest may
+    // by name across forks too, so `pickProdPr` drops fork PRs (isCrossRepository). The newest may
     // target the dev branch, so list lightly, pick, then read only the picked PR in full.
-    const list = JSON.parse(await run(gh, ['pr', 'list', '--head', ws.branch, '--state', 'all', '--limit', '20', '--json', 'number,baseRefName'], ws.path))
+    const list = JSON.parse(await run(gh, ['pr', 'list', '--head', ws.branch, '--state', 'all', '--limit', '20', '--json', 'number,baseRefName,isCrossRepository'], ws.path))
     const latest = pickProdPr(Array.isArray(list) ? list : [], await readDefaultBranch(ws, 'github'))
     if (!latest) return null
     return toPr(JSON.parse(await run(gh, ['pr', 'view', String(Number(latest.number)), '--json', GH_FIELDS], ws.path)))

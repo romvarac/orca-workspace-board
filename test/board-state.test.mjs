@@ -1011,3 +1011,9 @@ test('no prod PR when the branch only has a PR into dev', () => {
   assert.equal(pickProdPr([{ number: 12, baseRefName: 'shop-dev' }], 'main'), null)
   assert.equal(pickProdPr([], 'main'), null)
 })
+
+test('prod PR never takes a fork PR with the same branch name', () => {
+  const list = [{ number: 14, baseRefName: 'main', isCrossRepository: true }, { number: 10, baseRefName: 'main', isCrossRepository: false }]
+  assert.equal(pickProdPr(list, 'main').number, 10)
+  assert.equal(pickProdPr([list[0]], 'main'), null)
+})
