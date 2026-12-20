@@ -8,39 +8,77 @@ Intake → Ready → Build → Verify → Review → On dev → Prod → Done
  (you)   (gate)  (agent) (CI/PR)  (agent+you) (QA)   (you)
 ```
 
-Plans in this order. Each ships working software on its own. Plan 0 is small and spelled out below; Plan 1 is written out
-task by task; write Plans 2 and 3 with `superpowers:writing-plans` when Plan 1 has shipped.
+"Prod" here means merged into the repo's default branch. Whether that code is deployed is not
+tracked (see Later).
 
-| Plan | Why first | File |
-|---|---|---|
-| 0. Stats for the trial week | Phase 0's numbers come from Stats, not by hand | below |
-| 1. Dev and prod branches | Fixes a real bug: a merge into a dev branch moves the card to Done and unblocks tasks waiting on it. Also flags work that sits on dev with no prod request | `2026-12-20-dev-prod-environments.md` |
-| 2. Multi-repo features | One change across several repos has no shared view and no merge order | to write |
-| 3. Factory loop | Removes the remaining clicks between "agent finished" and "ready for review" | to write |
+Each plan ships working software on its own. Plan details live in their own files, written with
+`superpowers:writing-plans`.
 
-## Phase 0: no code (run before Plan 1, for a week)
+| Plan | Why | Status | File |
+|---|---|---|---|
+| 0. Stats for the trial week | Phase 0's numbers come from Stats, not by hand | Shipped in v0.23.0 | — |
+| 1. Dev and prod branches | A merge into a dev branch moved the card to Done and unblocked tasks waiting on it; work sitting on dev went unnoticed | Shipped in v0.23.0 | `2026-12-20-dev-prod-environments.md` |
+| 3. Factory loop | Removes the remaining clicks between "agent finished" and "ready for review" | Draft plan, not started | `2026-12-20-factory-loop.md` |
+| 2. Multi-repo features | One change across several repos has no shared view and no merge order | To write | — |
+
+**Order after Phase 0** (decided by its numbers, not by plan number):
+- first-pass yield under about 70%, or a person clicks Fix it / Ask for PR on most cards → Plan 3
+  next;
+- most features touch two or more repos → Plan 2 next;
+- neither → Plan 3, then take items from Later as they become the bottleneck.
+
+## Phase 0: the trial week (no code; runs now, on v0.23.0)
 
 Configure one board for one repo with what exists: templates as work orders, "require
 description and criteria", a prompt template with the house rules (TDD, run checks, open a PR,
 stop and ask when blocked), `In progress | 3`, Autopilot with a cap of 5 and a review gate,
-recurring chores. Record per week: merged PRs, PRs that needed Fix it, tokens per merged PR.
+recurring chores, and `devBranch` if the repo has a dev branch.
 
-### Plan 0: Stats for the trial week (one small change, before the week starts)
+Record at the end of the week, from Stats and the card history:
+- cards finished, and first pass ("N of M finished without Fix it");
+- tokens per finished card;
+- how many cards needed a person's click for Ask for PR, Fix it or a rebase;
+- where cards waited longest (Stats, time in each column).
 
-Stats already shows cards finished per week and tokens per finished card. Add **first-pass
-yield**: of the cards finished in the last 30 days, how many never needed Fix it. The history
-has it: Fix it writes an entry of kind `fix` (`worker/handlers/review.mjs:139`).
+## Plan 3: factory loop (decisions)
 
-- `worker/stats.mjs` `buildStats`: per finished card, `needsFix` = any entry with kind `fix`;
-  return `firstPass: { clean, finished }` over cards finished within `RECENT_MS`.
-- `panel/dialogs/stats.js`: one line, `First pass: 7 of 9 finished without Fix it`; none
-  finished → `First pass: nothing finished yet`.
-- Test in `test/board-state.test.mjs` next to the existing `buildStats` tests: two finished
-  cards, one with a `fix` entry → `{ clean: 1, finished: 2 }`; a `fix` entry on an unfinished
-  card does not count.
-- Commit: `feat: first-pass yield in Stats`. `make check` passes.
+The detailed plan is `2026-12-20-factory-loop.md`. Decisions it must keep:
 
-This is the same number Plan 3 calls first-pass yield; Plan 3 adds human touches per card.
+- **Opt-in, per board, off by default.** Automatic Ask for PR, CI fix, rebase and stations each
+  have their own switch, like Autopilot. Nothing new runs on a board that did not turn it on.
+- **One master switch.** "Pause all automation" per board stops Autopilot, the loop and stations
+  at once, without losing their settings.
+- **Restore safety.** A restored backup turns the loop and stations off, like Autopilot (a file
+  may come from someone else, and a station is a stored prompt that runs by itself). The restore
+  preview names boards that have stations.
+- **Ask for PR without a click** uses `agent.status.changed`'s `mainAgent.outcome`: on `success`,
+  where `needsPr` is true (so it stays quiet while the branch is on dev; no second "no PR" check).
+  It is typed into the finished agent's own terminal, as Reply does, so the agent that built the
+  branch opens the PR. It never goes to a station agent's terminal.
+- **CI fix without a click** uses check names and links only, never logs or any text from the
+  request; the agent reads the logs itself. At most 2 automatic fixes per request (a new PR
+  starts again at 0), then the card shows "Automatic fixes gave up" in Needs attention.
+- **Rebase it**: when the prod request shows `Conflicts` or `Needs rebase`, one click, or none
+  when the board turned it on, restarts the agent with a fixed prompt: update from the default
+  branch, resolve, run the checks, push. At most 2 automatic rebases per request. Conflicts on
+  the shared dev branch still go to Needs you, never to an agent.
+- **Daily cap.** At most N automatic actions per board per day (default 10), shared by the loop
+  and stations, so a flaky CI across many cards cannot start dozens of agents.
+- **Nothing runs while an agent in that workspace is working or waiting for a person.**
+- **Silent agent**: an agent in Working whose terminal output has not changed for 20 minutes
+  shows in Needs attention as "No output for N min". Compare a hash of the latest output on a
+  timer. Hung agents cost more than failed ones because nothing reports them.
+- **Fix it from review comments stays a person's click** (prompt injection guard, `fe21ada`).
+- **Stations**: a column may name an agent and a prompt; entering it runs `agent.launch` in the
+  card's workspace (for example a reviewer that differs from the builder). A reviewer's findings
+  become review comments on the request, which Fix it uses only when a person clicks. The board
+  remembers the terminals it started for stations, so Ask for PR never goes to them.
+- **Token budget per card** (0 = none): a card at or over it gets no automatic action and shows
+  "Over token budget". There is no per-day token budget: Orca reports tokens per workspace in
+  total, not per day; the daily cap above bounds daily spend instead.
+- **Stats**: first-pass yield counts automatic CI fixes as fixes too; add human touches per
+  finished card (Reply, Fix it, Merge, Resume, Rebase it clicks) and automatic actions per 30 days.
+- **Merge stays a person's confirmation.**
 
 ## Plan 2: multi-repo features (decisions so far)
 
@@ -51,32 +89,14 @@ This is the same number Plan 3 calls first-pass yield; Plan 3 adds human touches
   prod request has merged.
 - **Multi-repo Start**: pick several projects; one `workspace.create` per project, each prompt
   carrying the shared contract and the sibling repos' branch names.
+- **Dev branch per repo**: `devBranch` is one plugin setting. Repos whose dev branches have
+  different names work with `auto`; an exact name applies to every repo. Plan 2 either adds a
+  dev branch per project or documents that multi-repo features rely on `auto`.
 - **Merge order**: children merge in `after:` order, for dev and for prod; one "Merge all"
-  confirmation lists the order.
+  confirmation lists the order. Before each merge the next request is read again (an earlier
+  merge can turn its CI red); the first refused merge stops the rest, and the card says which
+  repos merged.
 - Swimlanes (one row per feature) come after the roll-up card, only if the card is not enough.
-
-## Plan 3: factory loop (decisions so far)
-
-- Use `agent.status.changed`'s `mainAgent.outcome`. On success with no PR: Ask for PR without a
-  click. On CI failure: Fix it from CI output only, at most 2 tries per card, then Needs you.
-- Auto Ask for PR fires only where `needsPr` is true. Plan 1 Task 6 makes `needsPr` false while
-  the branch is on dev, so teams that send work to dev first are not asked for a prod request
-  during testing. Do not add a second "no PR" check of its own.
-- **Rebase it**: when the prod request shows `Conflicts` or `Needs rebase`, one click (later
-  none) restarts the agent with a fixed prompt: update from the default branch, resolve, run the
-  checks, push. The prompt holds no text from the request, so it is safe to automate, unlike
-  Fix it from comments. Conflicts on the shared dev branch still go to Needs you.
-- **Silent agent**: an agent in Working whose terminal output has not changed for 20 minutes
-  goes to Needs you as "No output for 20 min". The drawer already reads the latest output;
-  compare a hash of it per poll. Hung agents cost more than failed ones because nothing reports
-  them.
-- Fix it from review comments stays human-confirmed (prompt injection guard, `fe21ada`).
-- Station agents: a column may name an agent and prompt; entering it runs `agent.launch` in the
-  card's workspace (for example a reviewer agent that differs from the builder).
-- Token budget per card and per day; Stats for first-pass yield, human touches per card and
-  tokens per merged PR.
-- Merge stays a human confirmation. A conflict on a shared dev branch goes to Needs you, never
-  to an agent.
 
 ## Later (not in a plan yet)
 
@@ -86,7 +106,11 @@ Small, independent, each worth doing when it is the next bottleneck:
   reads the description and criteria and says what is unclear, untestable or too big, with a
   suggested Split. It advises; the person edits. It builds on "require description and criteria"
   and Split.
-- **Clean up after merge**: N days after the prod merge, offer to remove a Done card's
-  workspace (confirmed, keeps the Removed record). With Autopilot, worktrees pile up on disk.
+- **Clean up after merge**: N days after the prod merge, remind the person to remove a Done
+  card's workspace. Orca's plugin API has no way to remove a workspace (`workspace.list`,
+  `create`, `open`, `rename` only), so the board can only remind and open it; the person removes
+  it. With Autopilot, worktrees pile up on disk.
 - **Release notes**: the Done cards and their requests between two dates, ready to paste.
   Builds on Standup; it is what the Prod gate needs.
+- **Deployed, not just merged**: show whether a prod merge has been deployed (for example from
+  GitHub deployments or GitLab environments), if "Prod" needs to mean live.
