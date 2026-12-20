@@ -8,6 +8,7 @@ import { fillPrompt } from '../task-details.mjs'
 import { createTask } from './tasks.mjs'
 import { MERGE_METHODS, mergeRequest } from '../merge.mjs'
 import { canCheck, providerOf, readReview } from '../review-status.mjs'
+import { startWatch } from '../merge-watch.mjs'
 
 // Same cap as cleanFeatures, so a stored name is never cut on the next load.
 const cleanName = (name) => cleanTaskTitle(name).slice(0, NAME_MAX).trim()
@@ -124,7 +125,7 @@ export function installFeatures(ctx) {
           continue
         }
         const siblings = order.filter((other) => other !== id).map((other) => infoOf.get(other))
-        const { workspaceId } = await ctx.startTask({ taskId: id, boardId: feature.boardId, projectId: planned.projectId, agent, name: workspaceNameFor(planned.title), prompt: featurePrompt(fillPrompt(board.promptTemplate, planned), feature, siblings), open: false, by: 'Start all' })
+        const { workspaceId } = await ctx.startTask({ taskId: id, boardId: feature.boardId, projectId: planned.projectId, agent, name: workspaceNameFor(planned.title), prompt: featurePrompt(fillPrompt(board.promptTemplate, planned, { handoff: false }), feature, siblings), open: false, by: 'Start all' })
         started.push(planned.title)
         startedHere.set(workspaceId, planned.title)
         infoOf.get(id).branch = await branchOf(workspaceId)
@@ -187,7 +188,10 @@ export function installFeatures(ctx) {
           merged.push(`${name} · ${label}`)
           // The merge happened: a history write that fails must not report it as a stop.
           try {
-            await withState((state) => addEntry(state, ws.id, `You merged ${name} (${method}) as part of ${feature.name}`, Date.now(), 'merge-click'))
+            await withState((state) => {
+              addEntry(state, ws.id, `You merged ${name} (${method}) as part of ${feature.name}`, Date.now(), 'merge-click')
+              startWatch(state, ws.id, pr, method, Date.now())
+            })
           } catch (error) {
             orca.log(`merged ${name} but could not add it to the card's history: ${error?.message ?? error}`)
           }

@@ -11,7 +11,7 @@ const STUCK_MS = 3 * 86400000
 const DEV_WAIT_MS = 2 * 86400000
 const FIX_LABELS = new Set(['Changes requested', 'Open threads', 'Conflicts'])
 // Most urgent first: an agent blocked on you beats a red build beats a review to act on.
-const ORDER = ['needs-you', 'silent', 'ci-failing', 'changes', 'loop-gave-up', 'rebase-gave-up', 'ask-pr-gave-up', 'over-budget', 'due', 'ready-to-merge', 'no-pr', 'dev-waiting', 'stuck', 'autopilot-failed', 'cleanup']
+const ORDER = ['needs-you', 'main-red', 'silent', 'ci-failing', 'changes', 'not-confident', 'loop-gave-up', 'rebase-gave-up', 'ask-pr-gave-up', 'over-budget', 'due', 'ready-to-merge', 'no-pr', 'dev-waiting', 'stuck', 'autopilot-failed', 'cleanup']
 
 const isLocal = (ws) => !ws.hostId || ws.hostId === 'local'
 const days = (ms) => Math.floor(ms / 86400000)
@@ -24,11 +24,13 @@ export function attentionItems(data, now = Date.now()) {
     const reasons = []
     const pr = ws.pr
     if (ws.status?.state === 'permission') reasons.push({ key: 'needs-you', label: 'Agent needs you', action: 'reply' })
+    if (ws.watch?.state === 'red') reasons.push({ key: 'main-red', label: `Default branch red after ${ws.watch.kind === 'MR' ? 'MR !' : 'PR #'}${ws.watch.number}`, action: isLocal(ws) ? 'revert' : 'open' })
     if (ws.status?.state === 'working' && ws.silentSince && now - ws.silentSince > SILENT_MS) {
       reasons.push({ key: 'silent', label: `No output for ${Math.floor((now - ws.silentSince) / 60000)} min`, action: 'open' })
     }
     if (pr?.state === 'OPEN' && pr.checks === 'failing') reasons.push({ key: 'ci-failing', label: 'CI failing', action: isLocal(ws) ? 'fix' : 'open' })
     if (pr?.state === 'OPEN' && FIX_LABELS.has(pr.label)) reasons.push({ key: 'changes', label: pr.label, action: isLocal(ws) ? 'fix' : 'open' })
+    if (pr?.state === 'OPEN' && pr.handoff?.confident === false) reasons.push({ key: 'not-confident', label: 'Agent not confident', action: 'open' })
     // Each automatic action belongs to the first board holding the workspace with it on (see loopActions).
     const fixOwner = boards.find((b) => b.loop.fixCi)
     if (fixOwner && pr?.state === 'OPEN' && pr.checks === 'failing' && gaveUp(fixOwner, ws, 'fix-ci')) {

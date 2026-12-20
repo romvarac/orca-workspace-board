@@ -97,6 +97,23 @@ function drawHeader(ws) {
   actions.textContent = ''
   if (ws.pr) actions.append(current.deps.prRow(ws.pr))
   for (const button of current.deps.extraActions(ws)) actions.append(button)
+  drawHandoff(ws.pr?.state === 'OPEN' ? ws.pr.handoff : null)
+}
+
+// What the agent said about its own work, from the request description: shown as text only.
+function drawHandoff(handoff) {
+  const box = $('cHandoff')
+  box.textContent = ''
+  box.hidden = !handoff
+  if (!handoff) return
+  const said = handoff.confident === true ? 'Agent is confident'
+    : handoff.confident === false ? `Agent is not confident${handoff.reason ? `: ${handoff.reason}` : ''}`
+      : 'Agent did not say whether it is confident'
+  box.append(el('p', handoff.confident === false ? 'warn' : 'muted', said))
+  if (!handoff.assumptions.length) return
+  const list = el('ul', 'muted')
+  for (const text of handoff.assumptions) list.append(el('li', null, text))
+  box.append(el('p', 'muted', 'Assumptions:'), list)
 }
 
 async function selectTerminal(terminalId) {

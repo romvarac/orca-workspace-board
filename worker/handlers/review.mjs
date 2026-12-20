@@ -1,6 +1,6 @@
 // Part of the board's worker; see ../main.mjs for how the parts are wired together.
 // Pull and merge requests: polling their status, asking reviewers, Fix it, and Merge.
-import { applyMerged, applyOnDev, normalizeState, STORE_KEY, wantsDev } from '../board-state.mjs'
+import { applyMerged, applyOnDev, belongsTo, normalizeState, STORE_KEY, wantsDev } from '../board-state.mjs'
 import { canCheck, knownTool, providerOf, readReview } from '../review-status.mjs'
 import { defaultPicks, readFeedback } from '../feedback.mjs'
 import { addEntry } from '../activity.mjs'
@@ -10,6 +10,8 @@ import { readDev } from '../env-status.mjs'
 import { deployDue, deployEligible, isSafeEnvironment, knownMergeSha, nextDeployEntry, readDeploy } from '../deploy-status.mjs'
 import { CONFLICT_LABELS, REBASE_PROMPT } from '../loop.mjs'
 import { reviewerCommand, reviewerPlan } from '../review-rules.mjs'
+import { nextWatch, readMainChecks, revertPrompt, startWatch, watchDue, watchLine } from '../merge-watch.mjs'
+import { createTask } from './tasks.mjs'
 
 const PR_POLL_MS = 3 * 60 * 1000
 const PR_CONCURRENCY = 3
@@ -264,11 +266,14 @@ export function installReview(ctx) {
     const provider = await providerOf(ws)
     if (!provider) throw Object.assign(new Error('No signed-in GitHub or GitLab for this repo'), { code: 'invalid_params' })
     const pr = await readReview(ws)
-    const { ok, reason } = mergeEligibility(pr)
-    if (!ok) throw Object.assign(new Error(`Not merged: ${reason}`), { code: 'conflict' })
+    const { ok, reasons } = mergeEligibility(pr)
+    if (!ok) throw Object.assign(new Error(`Not merged: ${reasons.join('; ')}`), { code: 'conflict' })
     await mergeRequest(ws, provider, pr.number, method)
     const name = `${pr.kind === 'MR' ? 'MR !' : 'PR #'}${pr.number}`
-    await withState((state) => addEntry(state, ws.id, `You merged ${name} (${method})`, Date.now(), 'merge-click'))
+    await withState((state) => {
+      addEntry(state, ws.id, `You merged ${name} (${method})`, Date.now(), 'merge-click')
+      startWatch(state, ws.id, pr, method, Date.now())
+    })
     // Read the new state now, so the card moves to Done without waiting for the next poll.
     prCache.delete(ws.id)
     forcedPr.add(ws.id)
@@ -276,5 +281,65 @@ export function installReview(ctx) {
     return { ok: true, name }
   })
 
-  return { pollPrs, prChecked, requestReviewers, PR_POLL_MS }
+  // After a merge from the board: reads the merge commit's CI on the default branch until it is
+  // green, red or an hour has passed. One pass at a time; a failed read waits for the next poll.
+  let watching = false
+  async function pollWatches() {
+    if (watching) return
+    watching = true
+    try {
+      const now = Date.now()
+      const state = normalizeState(await orca.storage.get(STORE_KEY))
+      const due = Object.entries(state.mergeWatches).filter(([, entry]) => watchDue(entry, now))
+      for (const [id, entry] of due) {
+        const ws = ctx.lastList.find((w) => w.id === id)
+        if (!ws || !canCheck(ws)) continue
+        let read
+        try {
+          const provider = await providerOf(ws)
+          if (provider) read = await readMainChecks(ws, provider, entry.number, entry.sha)
+        } catch (error) {
+          orca.log(`merge watch failed in ${ws.name}: ${error?.message ?? error}`)
+        }
+        const next = nextWatch(entry, read, Date.now())
+        await withState((s) => {
+          // A newer merge of the same workspace started its own watch meanwhile: leave it alone.
+          if (s.mergeWatches[id]?.at !== entry.at) return false
+          s.mergeWatches[id] = next
+          if (next.state !== entry.state) addEntry(s, id, watchLine(next), Date.now(), 'watch')
+        }, next.state !== entry.state)
+        if (next.state === 'red' && (await orca.settings.get('notifyCi')) !== false) {
+          await orca.host.call('notifications.show', { title: watchLine(next), body: `${ws.name}: open Needs attention to revert it.` })
+        }
+      }
+    } finally {
+      watching = false
+    }
+  }
+
+  // Revert: a person's click on a red default branch. A new task starts in a new workspace of the
+  // same project, so the merged card keeps its branch and request. The prompt holds only the
+  // merge commit and the request number.
+  orca.panels.handle('revert.start', async ({ workspaceId, agent }) => {
+    if (!START_AGENTS.has(agent)) throw Object.assign(new Error('Unknown agent'), { code: 'invalid_params' })
+    const ws = findLocal(workspaceId)
+    if (!ws.projectId) throw Object.assign(new Error('This workspace has no project to start a revert in'), { code: 'invalid_params' })
+    const planned = await withState((state) => {
+      const watch = state.mergeWatches[ws.id]
+      if (watch?.state !== 'red' || !watch.sha) throw Object.assign(new Error('The default branch is not red after this merge'), { code: 'conflict' })
+      const board = state.boards.find((b) => belongsTo(b, ws))
+      if (!board) throw Object.assign(new Error('This workspace is on no board'), { code: 'conflict' })
+      const name = `${watch.kind === 'MR' ? 'MR !' : 'PR #'}${watch.number}`
+      const task = createTask(state, board, `Revert ${name}`, null, { priority: 'high' })
+      task.description = `The default branch turned red after ${name} merged (commit ${watch.sha.slice(0, 7)}).`
+      task.criteria = 'The revert request is open and its CI passes.'
+      addEntry(state, task.id, `Task created to revert ${name}`, Date.now(), 'created')
+      return { taskId: task.id, boardId: board.id, sha: watch.sha, number: watch.number }
+    }, false)
+    await ctx.startTask({ taskId: planned.taskId, boardId: planned.boardId, projectId: ws.projectId, agent, name: `revert-${planned.number}`, prompt: revertPrompt(planned.sha, planned.number), open: false, by: 'Revert' })
+    await withState((state) => addEntry(state, ws.id, 'Revert started in a new workspace', Date.now(), 'revert-click'))
+    return { ok: true }
+  })
+
+  return { pollPrs, pollWatches, prChecked, requestReviewers, PR_POLL_MS }
 }

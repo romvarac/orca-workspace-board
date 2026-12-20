@@ -28,6 +28,23 @@ export async function rebaseIt(ws) {
     rebasing.delete(ws.id)
   }
 }
+// Revert: one click, like Rebase it. It only starts an agent in a new workspace that opens a revert
+// request; nothing is pushed to the default branch.
+export const reverting = new Set()
+export async function revertIt(ws) {
+  if (reverting.has(ws.id)) return
+  reverting.add(ws.id)
+  const agent = ui.data.boards.find((b) => belongsTo(b, ws))?.defaultAgent || store.get('startAgent') || 'claude'
+  try {
+    await request('revert.start', { workspaceId: ws.id, agent }, START_TIMEOUT_MS)
+    showError(null)
+    await ui.load()
+  } catch (error) {
+    showError(error)
+  } finally {
+    reverting.delete(ws.id)
+  }
+}
 let fixing = null
 let fixFeedback = null
 let fixPicks = new Set()

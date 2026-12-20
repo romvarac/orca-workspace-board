@@ -2,6 +2,7 @@
 // command line tool and the person's own `glab` sign-in.
 import { findTool, run, toolError, toolFailure } from './cli.mjs'
 import { readDefaultBranch } from './default-branch.mjs'
+import { parseHandoff } from './handoff.mjs'
 
 // `glab api` fills in :id (this repo's project) and :branch (the branch checked out here), so no
 // branch name is ever put into a URL by this code. The list finds merged and closed MRs too,
@@ -39,7 +40,7 @@ export function toMr(raw) {
   else if (raw.draft || raw.work_in_progress) label = 'Draft'
   else label = MERGE_STATUS_LABEL[raw.detailed_merge_status] ?? 'Open'
   const url = typeof raw.web_url === 'string' && raw.web_url.startsWith('https://') ? raw.web_url : null
-  return { kind: 'MR', number: raw.iid, state, label, url, checks: state === 'OPEN' ? pipelineChecks(raw.head_pipeline ?? raw.pipeline) : 'none' }
+  return { kind: 'MR', number: raw.iid, state, label, url, checks: state === 'OPEN' ? pipelineChecks(raw.head_pipeline ?? raw.pipeline) : 'none', handoff: parseHandoff(raw.description) }
 }
 
 /**

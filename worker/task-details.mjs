@@ -1,5 +1,6 @@
 // What a task card holds beyond its title, whether it is ready for an agent, and the prompt an
 // agent gets from it. Pure, so the panel and the worker share it.
+import { HANDOFF_REQUEST } from './handoff.mjs'
 
 const DESCRIPTION_MAX = 8000
 const CRITERIA_MAX = 4000
@@ -74,9 +75,10 @@ export function readiness(task) {
 /**
  * The agent's prompt: the board's template with {title}, {description}, {criteria} and
  * {checklist} filled in. A line whose placeholder is empty, and the heading line just above it
- * when that heading ends in a colon, is dropped, so no empty sections reach the agent.
+ * when that heading ends in a colon, is dropped, so no empty sections reach the agent. The
+ * handoff request goes last; Start all turns it off here and adds it after the feature's sections.
  */
-export function fillPrompt(template, task) {
+export function fillPrompt(template, task, { handoff = true } = {}) {
   const values = {
     title: task?.title ?? '',
     description: task?.description ?? '',
@@ -92,5 +94,6 @@ export function fillPrompt(template, task) {
     }
     out.push(line.replace(/\{(title|description|criteria|checklist)\}/g, (_, n) => values[n]))
   }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  const prompt = out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return handoff ? `${prompt}\n\n${HANDOFF_REQUEST}` : prompt
 }

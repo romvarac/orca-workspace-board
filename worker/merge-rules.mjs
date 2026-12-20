@@ -4,15 +4,21 @@
 export const MERGE_METHODS = ['squash', 'merge', 'rebase']
 const MERGEABLE_LABELS = new Set(['Approved', 'Ready to merge'])
 
-/** Whether a request (as toPr or toMr gives it) may be merged from the board, and if not why. */
+const verdict = (reasons) => ({ ok: reasons.length === 0, reason: reasons[0] ?? '', reasons })
+
+/**
+ * Whether a request (as toPr or toMr gives it) may be merged from the board, and every reason it
+ * may not. `reason` is the first, for callers that show one. A draft is not also "not approved".
+ */
 export function mergeEligibility(pr) {
-  if (!pr) return { ok: false, reason: 'No pull or merge request for this branch' }
-  if (pr.state !== 'OPEN') return { ok: false, reason: `It is ${pr.label.toLowerCase()}` }
-  if (pr.label === 'Draft') return { ok: false, reason: 'It is still a draft' }
-  if (!MERGEABLE_LABELS.has(pr.label)) return { ok: false, reason: `It is not approved yet (${pr.label.toLowerCase()})` }
-  if (pr.checks === 'failing') return { ok: false, reason: 'CI is failing' }
-  if (pr.checks === 'running') return { ok: false, reason: 'CI is still running' }
-  return { ok: true, reason: '' }
+  if (!pr) return verdict(['No pull or merge request for this branch'])
+  if (pr.state !== 'OPEN') return verdict([`It is ${pr.label.toLowerCase()}`])
+  const reasons = []
+  if (pr.label === 'Draft') reasons.push('It is still a draft')
+  else if (!MERGEABLE_LABELS.has(pr.label)) reasons.push(`It is not approved yet (${pr.label.toLowerCase()})`)
+  if (pr.checks === 'failing') reasons.push('CI is failing')
+  if (pr.checks === 'running') reasons.push('CI is still running')
+  return verdict(reasons)
 }
 
 /** The command that merges request `number`: no prompts, the method given, no branch deleted. */
