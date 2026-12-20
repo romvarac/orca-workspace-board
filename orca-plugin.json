@@ -94,6 +94,12 @@
         "title": "Morning digest time, such as 08:30: one notification a day on what waits on you (empty = none)",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "devBranch",
+        "title": "Dev branch: empty = off, auto = the one branch ending in dev, or its exact name",
+        "type": "string",
+        "default": ""
       }
     ]
   },

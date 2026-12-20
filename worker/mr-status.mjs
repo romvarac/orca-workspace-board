@@ -1,6 +1,6 @@
 // Merge request status from GitLab (gitlab.com or a company's own GitLab), read with the `glab`
 // command line tool and the person's own `glab` sign-in.
-import { findTool, run, toolError } from './cli.mjs'
+import { findTool, run, toolError, toolFailure } from './cli.mjs'
 import { readDefaultBranch } from './default-branch.mjs'
 
 // `glab api` fills in :id (this repo's project) and :branch (the branch checked out here), so no
@@ -42,14 +42,6 @@ export function toMr(raw) {
   return { kind: 'MR', number: raw.iid, state, label, url, checks: state === 'OPEN' ? pipelineChecks(raw.head_pipeline ?? raw.pipeline) : 'none' }
 }
 
-function glabFailure(error) {
-  const text = `${error.stderr ?? ''} ${error.message ?? ''}`.toLowerCase()
-  if (text.includes('401') || text.includes('unauthorized') || text.includes('glab auth login') || text.includes('no token')) {
-    return toolError('glab', 'auth')
-  }
-  return error
-}
-
 /** The newest MR (list is newest first) that targets the default branch, or null. */
 export function pickProdMr(list, defaultBranch) {
   return list.find((mr) => mr.target_branch === defaultBranch) ?? null
@@ -66,7 +58,7 @@ export async function readMr(ws) {
   try {
     list = JSON.parse(await run(glab, ['api', LATEST_MR], ws.path))
   } catch (error) {
-    throw glabFailure(error)
+    throw toolFailure('glab', error)
   }
   if (!Array.isArray(list)) return null
   const latest = pickProdMr(list, await readDefaultBranch(ws, 'gitlab'))
@@ -76,6 +68,6 @@ export async function readMr(ws) {
   try {
     return toMr(JSON.parse(await run(glab, ['api', `projects/:id/merge_requests/${Number(latest.iid)}`], ws.path)))
   } catch (error) {
-    throw glabFailure(error)
+    throw toolFailure('glab', error)
   }
 }

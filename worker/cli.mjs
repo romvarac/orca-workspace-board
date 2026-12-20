@@ -56,3 +56,13 @@ export function toolError(tool, kind) {
   const message = kind === 'missing' ? `${tool} is not installed` : `${tool} is not signed in`
   return Object.assign(new Error(message), { code: `${tool}_${kind}`, tool })
 }
+
+/** Turns the sign-in failures of gh and glab into `toolError(tool, 'auth')`; other errors pass through. */
+export function toolFailure(tool, error) {
+  const text = `${error.stderr ?? ''} ${error.message ?? ''}`.toLowerCase()
+  if (tool === 'glab' && (text.includes('401') || text.includes('unauthorized') || text.includes('glab auth login') || text.includes('no token'))) {
+    return toolError('glab', 'auth')
+  }
+  if (tool === 'gh' && (text.includes('gh auth login') || text.includes('authentication'))) return toolError('gh', 'auth')
+  return error
+}

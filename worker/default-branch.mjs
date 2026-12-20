@@ -1,17 +1,8 @@
 // The repo's default branch (the prod branch), read with `gh` or `glab` and the person's own
 // sign-in. It rarely changes, so it is read once per workspace for the worker's life.
-import { findTool, run, toolError } from './cli.mjs'
+import { findTool, run, toolError, toolFailure } from './cli.mjs'
 
 const cache = new Map()
-
-function toolFailure(tool, error) {
-  const text = `${error.stderr ?? ''} ${error.message ?? ''}`.toLowerCase()
-  if (tool === 'glab' && (text.includes('401') || text.includes('unauthorized') || text.includes('glab auth login') || text.includes('no token'))) {
-    return toolError('glab', 'auth')
-  }
-  if (tool === 'gh' && (text.includes('gh auth login') || text.includes('authentication'))) return toolError('gh', 'auth')
-  return error
-}
 
 async function fetchDefaultBranch(ws, provider) {
   const tool = provider === 'gitlab' ? 'glab' : 'gh'
