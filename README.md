@@ -249,10 +249,14 @@ merge commit, with your own `gh` or `glab` sign-in. The card shows `watching mai
   notification setting turns it off). **Revert** adds a task "Revert PR #12" to the card's board
   and starts it in a new workspace of the same project, with the board's default agent. The agent
   reverts the merge commit on a new branch and opens a revert request; nothing is pushed to the
-  default branch. The merged card keeps its branch and request.
+  default branch. The merged card keeps its branch and request. Revert works once per merge: after
+  it the row is gone.
 - If the commit before the merge was already red, the card says so in its history and nothing
   shows up in Needs attention: the merge did not cause it.
-- No CI result within the hour, or no CI at all: the watch ends quietly.
+- No CI result within the hour, no CI at all, or CI that could not be read: the watch ends after
+  the hour with a line in the card's history, and nothing in Needs attention.
+- A run cancelled on the default branch (often by the next merge) is not a failure. Only GitHub
+  check runs and GitLab pipelines are read; CI that reports only commit statuses ends as no result.
 
 A rebase merge is not watched: its last commit is the request's own, so the board cannot tell
 what the merge changed, and one revert would not undo it. Stats shows how many merges turned the

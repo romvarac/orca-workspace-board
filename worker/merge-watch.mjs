@@ -25,10 +25,10 @@ export function watchDue(entry, now) {
 
 /**
  * The watch after a read: `read` is `{ head, parent, sha }` (each a checks word), or undefined
- * when the read failed, which keeps the state and waits for the next poll.
+ * when the read failed, which waits for the next poll. Either way it ends after the hour.
  */
 export function nextWatch(entry, read, now) {
-  if (!read) return { ...entry, checkedAt: now }
+  if (!read) return { ...entry, checkedAt: now, state: now - entry.at >= WATCH_MS ? 'expired' : entry.state }
   const next = { ...entry, sha: read.sha, checkedAt: now }
   if (!read.sha) return { ...next, state: 'expired' }
   if (read.head === 'passing') return { ...next, state: 'green' }
@@ -46,6 +46,17 @@ export function watchLine(entry) {
   return null
 }
 
+/**
+ * Marks a red watch as reverted and answers what to revert. Only once: after it the Needs
+ * attention row is gone and a second Revert is refused, so one red merge starts one revert.
+ */
+export function beginRevert(state, workspaceId) {
+  const watch = state.mergeWatches?.[workspaceId]
+  if (watch?.state !== 'red' || !watch.sha) throw Object.assign(new Error('The default branch is not red after this merge, or a revert already started'), { code: 'conflict' })
+  state.mergeWatches[workspaceId] = { ...watch, state: 'reverted' }
+  return { number: watch.number, kind: watch.kind, sha: watch.sha }
+}
+
 /** What the agent is told when the person presses Revert. Only a checked sha and number go in. */
 export function revertPrompt(sha, number) {
   if (typeof sha !== 'string' || !SHA.test(sha)) throw Object.assign(new Error('Bad commit'), { code: 'invalid_params' })
@@ -53,11 +64,15 @@ export function revertPrompt(sha, number) {
   return `Revert commit ${sha} (the merge of #${number}) on this new branch, which starts from the default branch: run git revert -m 1 ${sha} if it is a merge commit, else git revert ${sha}. Run the project's checks, push, and open a pull request into the default branch titled "Revert #${number}". Do not push to the default branch itself.`
 }
 
-/** One checks word from `gh api .../check-runs --jq '[.check_runs[] | {status, conclusion}]'`. */
+/**
+ * One checks word from `gh api .../check-runs --jq '[.check_runs[] | {status, conclusion}]'`.
+ * Cancelled runs are left out: a later merge often cancels the earlier one's run on the default
+ * branch, and that says nothing about this merge.
+ */
 export function checksFromGithub(json) {
   const runs = JSON.parse(json)
   if (!Array.isArray(runs)) throw new Error(`Unexpected check runs: ${String(json).slice(0, 80)}`)
-  return summarizeChecks(runs)
+  return summarizeChecks(runs.filter((r) => String(r?.conclusion ?? '').toLowerCase() !== 'cancelled'))
 }
 
 /** The pipeline word and first parent of a GitLab commit (`projects/:id/repository/commits/<sha>`). */
