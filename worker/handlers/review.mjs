@@ -10,7 +10,7 @@ import { readDev } from '../env-status.mjs'
 import { deployDue, deployEligible, isSafeEnvironment, knownMergeSha, nextDeployEntry, readDeploy } from '../deploy-status.mjs'
 import { CONFLICT_LABELS, REBASE_PROMPT } from '../loop.mjs'
 import { reviewerCommand, reviewerPlan } from '../review-rules.mjs'
-import { nextWatch, readMainChecks, revertPrompt, startWatch, watchDue, watchLine } from '../merge-watch.mjs'
+import { beginRevert, nextWatch, readMainChecks, revertPrompt, startWatch, watchDue, watchLine } from '../merge-watch.mjs'
 import { createTask } from './tasks.mjs'
 
 const PR_POLL_MS = 3 * 60 * 1000
@@ -325,10 +325,9 @@ export function installReview(ctx) {
     const ws = findLocal(workspaceId)
     if (!ws.projectId) throw Object.assign(new Error('This workspace has no project to start a revert in'), { code: 'invalid_params' })
     const planned = await withState((state) => {
-      const watch = state.mergeWatches[ws.id]
-      if (watch?.state !== 'red' || !watch.sha) throw Object.assign(new Error('The default branch is not red after this merge'), { code: 'conflict' })
       const board = state.boards.find((b) => belongsTo(b, ws))
       if (!board) throw Object.assign(new Error('This workspace is on no board'), { code: 'conflict' })
+      const watch = beginRevert(state, ws.id)
       const name = `${watch.kind === 'MR' ? 'MR !' : 'PR #'}${watch.number}`
       const task = createTask(state, board, `Revert ${name}`, null, { priority: 'high' })
       task.description = `The default branch turned red after ${name} merged (commit ${watch.sha.slice(0, 7)}).`

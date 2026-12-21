@@ -1285,7 +1285,7 @@ test('a red default branch after a merge needs attention, ranked right after an 
   const items = attentionItems({ ...state, workspaces }, NOON)
   assert.deepEqual(items.map((i) => i.id), ['waiting', 'red-main', 'ci'])
   assert.deepEqual(items[1].reasons, [{ key: 'main-red', label: 'Default branch red after PR #12', action: 'revert' }])
-  for (const quiet of ['red-before', 'green', 'expired', 'watching']) {
+  for (const quiet of ['red-before', 'green', 'expired', 'watching', 'reverted']) {
     assert.deepEqual(attentionItems({ ...state, workspaces: [{ ...ws('m', 'done'), hostId: 'local', pr: merged, watch: watch(quiet) }] }, NOON), [])
   }
 })
